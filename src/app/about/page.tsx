@@ -29,7 +29,7 @@ async function getPlatformMetrics() {
       .from("courses")
       .select("id, resources (id, status)");
 
-    if (!courses) return { activeCourses: 20, activeResources: 130 };
+    if (!courses) return { activeCourses: 20, activeResources: 230 };
 
     let totalResources = 0;
     let activeCourses = 0;
@@ -46,10 +46,10 @@ async function getPlatformMetrics() {
 
     return {
       activeCourses: activeCourses || 20,
-      activeResources: totalResources || 130,
+      activeResources: totalResources || 230,
     };
   } catch {
-    return { activeCourses: 20, activeResources: 130 };
+    return { activeCourses: 20, activeResources: 230 };
   }
 }
 
@@ -136,7 +136,7 @@ export default async function AboutPage() {
                 className="font-heading text-2xl sm:text-[26px] font-bold leading-[1.3] text-ink"
                 dir="ltr"
               >
-                1,600+
+                1,800+
               </div>
               <div className="text-[13px] text-muted">زائر أسبوعياً</div>
             </div>
