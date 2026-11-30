@@ -9,6 +9,7 @@
     "lint": "eslint",
     "seed:quizzes": "npx tsx scripts/seed-quizzes.ts",
     "backfill:thumbnails": "npx tsx scripts/backfill-thumbnails.ts",
+    "watermark:retro": "npx tsx scripts/retro-watermark.ts",
     "test:keys": "node scripts/verify-gemini-pool.mjs"
   },
   "dependencies": {
