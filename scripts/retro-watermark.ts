@@ -130,10 +130,9 @@ async function run() {
         continue;
       }
 
-      // 2. Apply the upgraded defensive watermark + center whisper + metadata
+      // 2. Apply the upgraded defensive watermark (Vector Arabic ملخصات + molakhasat.me) + center whisper + metadata
       const watermarkedBuffer = await watermarkPdf(inputBuffer, {
         resourceId: res.id,
-        text: "MOLAKHASAT.ME | ACADEMIC HUB",
         includeCenterWatermark: true,
       });
 
