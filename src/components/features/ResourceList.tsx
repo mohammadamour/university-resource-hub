@@ -84,11 +84,6 @@ function ResourceCover({
           onError={() => setImgError(true)}
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
         />
-        {isOfficial && (
-          <div className="absolute top-1.5 right-1.5 rounded-md bg-hi px-1.5 py-0.5 text-[9px] font-bold text-ink shadow-xs">
-            ⭐
-          </div>
-        )}
       </div>
     );
   }
@@ -584,14 +579,8 @@ export default function ResourceList({
 
     const mainInfo = (
       <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
-        {/* Row 1: Badges (Official + Resource Type + Exam Scope + Quiz) */}
+        {/* Row 1: Badges (Resource Type + Exam Scope + Quiz; official status stays backend-only) */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          {isOfficial && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-hi/25 border border-hi/50 px-2 py-0.5 text-[11px] font-bold text-ink shrink-0">
-              <span>⭐</span>
-              <span>رسمي معتمد</span>
-            </span>
-          )}
           {typeBadge && (
             <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold shrink-0 ${typeBadge.style}`}>
               <span>{typeBadge.icon}</span>

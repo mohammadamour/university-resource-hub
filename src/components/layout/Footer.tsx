@@ -89,11 +89,11 @@ export default function Footer() {
           className="rounded-full bg-surface/15 px-2.5 py-0.5 text-[11px] font-bold text-hi"
           dir="ltr"
         >
-          300+ طالب
+          400+ طالب
         </span>
       </div>
       <p className="mt-2 text-xs sm:text-[13px] leading-relaxed text-surface/80">
-        انضم لأكثر من 300 طالب؛ شارك ملاحظاتك، اطلب ملخصًا، وساعد زملاءك.
+        انضم لأكثر من 400 طالب؛ شارك ملاحظاتك، اطلب ملخصًا، وساعد زملاءك.
       </p>
       <TrackedExternalLink
         href={WHATSAPP_COMMUNITY_URL}
@@ -101,7 +101,7 @@ export default function Footer() {
         metadata={{ source: "footer_community_card" }}
         className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-hi px-4 text-sm font-bold text-ink transition-all hover:opacity-95 active:scale-[0.98]"
       >
-        <span>انضم لأكثر من 300 طالب</span>
+        <span>انضم لأكثر من 400 طالب</span>
         <span aria-hidden="true">↗</span>
       </TrackedExternalLink>
     </div>
@@ -285,7 +285,7 @@ export default function Footer() {
                     className="inline-flex items-center gap-2 transition-colors hover:text-muted"
                   >
                     <WhatsAppIcon className="h-4 w-4 shrink-0 text-muted" />
-                    <span>مجتمع واتساب (300+ طالب)</span>
+                    <span>مجتمع واتساب (400+ طالب)</span>
                   </TrackedExternalLink>
                 </li>
                 <li>

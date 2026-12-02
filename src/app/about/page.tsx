@@ -136,7 +136,7 @@ export default async function AboutPage() {
                 className="font-heading text-2xl sm:text-[26px] font-bold leading-[1.3] text-ink"
                 dir="ltr"
               >
-                1,800+
+                2,100+
               </div>
               <div className="text-[13px] text-muted">زائر أسبوعياً</div>
             </div>

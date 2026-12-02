@@ -74,9 +74,12 @@ export default async function AdminResourcesPage({
       .from("courses")
       .select(`
         id,
+        department_id,
         title,
         slug,
         course_code,
+        description,
+        display_order,
         department:departments (name)
       `)
       .order("title"),

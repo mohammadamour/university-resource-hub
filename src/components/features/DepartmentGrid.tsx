@@ -31,7 +31,7 @@ function buildCourseBadges(course: CourseWithResources): CardBadge[] {
   const badges: CardBadge[] = [];
   if (studyCount > 0) {
     badges.push({
-      text: `${studyCount} ${studyCount === 1 ? "ملخص" : "ملخصات"}`,
+      text: `${studyCount} ${studyCount === 1 || studyCount >= 11 ? "ملف" : "ملفات"}`,
       variant: "accent",
       icon: "📄",
     });

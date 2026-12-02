@@ -54,9 +54,12 @@ export interface AdminDepartmentOption {
 
 export interface AdminCourseOption {
   id: string;
+  department_id?: string;
   title: string;
   course_code: string | null;
   slug: string;
+  description?: string | null;
+  display_order?: number;
   department?: { name: string } | null;
 }
 
@@ -158,8 +161,9 @@ export default function AdminResourceManager({
   const [selectedTypeFilter, setSelectedTypeFilter] = useState("all");
   const [selectedStatusFilter, setSelectedStatusFilter] = useState("all");
 
-  // Add New Course Modal State
+  // Add / Edit Course Modal State (null = create mode, string = editing course ID)
   const [isAddCourseOpen, setIsAddCourseOpen] = useState(false);
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [newCourseDeptId, setNewCourseDeptId] = useState(departments[0]?.id || "");
   const [newCourseTitle, setNewCourseTitle] = useState("");
   const [newCourseSlug, setNewCourseSlug] = useState("");
@@ -873,11 +877,56 @@ ${formattedQuestions}
     }
   };
 
-  // ─── Add Course Handler ───────────────────────────────────────────────────
-  const handleCreateCourse = async (e: React.FormEvent) => {
+  // ─── Add / Edit Course Handlers ───────────────────────────────────────────
+  const populateCourseForm = (course: AdminCourseOption | null) => {
+    setCourseError(null);
+    if (!course) {
+      setEditingCourseId(null);
+      setNewCourseDeptId(departments[0]?.id || "");
+      setNewCourseTitle("");
+      setNewCourseSlug("");
+      setNewCourseCode("");
+      setNewCourseDescription("");
+      setNewCourseOrder(0);
+      return;
+    }
+
+    setEditingCourseId(course.id);
+    // Match department_id directly or resolve by department name fallback
+    const matchedDeptId =
+      course.department_id ||
+      departments.find((d) => d.name === course.department?.name)?.id ||
+      departments[0]?.id ||
+      "";
+    setNewCourseDeptId(matchedDeptId);
+    setNewCourseTitle(course.title);
+    setNewCourseSlug(course.slug);
+    setNewCourseCode(course.course_code || "");
+    setNewCourseDescription(course.description || "");
+    setNewCourseOrder(course.display_order ?? 0);
+  };
+
+  const openCreateCourseModal = () => {
+    populateCourseForm(null);
+    setIsAddCourseOpen(true);
+  };
+
+  const openEditCourseModal = () => {
+    if (coursesList.length === 0) return;
+    // Prefer currently filtered course if active, otherwise first course alphabetically
+    const initialCourse =
+      selectedCourseFilter !== "all"
+        ? coursesList.find((c) => c.id === selectedCourseFilter) || coursesList[0]
+        : coursesList[0];
+    populateCourseForm(initialCourse);
+    setIsAddCourseOpen(true);
+  };
+
+  const handleSaveCourse = async (e: React.FormEvent) => {
     e.preventDefault();
     setCourseError(null);
 
+    const isEditing = Boolean(editingCourseId);
     const targetDeptId = newCourseDeptId || departments[0]?.id;
     if (!targetDeptId) {
       setCourseError("يرجى اختيار الكلية أو القسم التابع له المساق.");
@@ -895,12 +944,13 @@ ${formattedQuestions}
     setIsSubmittingCourse(true);
     try {
       const response = await fetch("/api/admin/courses", {
-        method: "POST",
+        method: isEditing ? "PATCH" : "POST",
         headers: {
           "Content-Type": "application/json",
           "x-admin-secret": adminSecret,
         },
         body: JSON.stringify({
+          ...(isEditing ? { id: editingCourseId } : {}),
           departmentId: targetDeptId,
           title: newCourseTitle.trim(),
           slug: newCourseSlug.trim(),
@@ -912,33 +962,60 @@ ${formattedQuestions}
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || "فشل إنشاء المساق.");
+        throw new Error(data.error || (isEditing ? "فشل تحديث المساق." : "فشل إنشاء المساق."));
       }
 
-      const created: AdminCourseOption = {
+      const savedCourse: AdminCourseOption = {
         id: data.course.id,
+        department_id: data.course.department_id,
         title: data.course.title,
         slug: data.course.slug,
         course_code: data.course.course_code,
+        description: data.course.description,
+        display_order: data.course.display_order,
         department: data.course.department,
       };
 
-      setCoursesList((prev) =>
-        [...prev, created].sort((a, b) => a.title.localeCompare(b.title, "ar"))
-      );
+      if (isEditing) {
+        setCoursesList((prev) =>
+          prev
+            .map((c) => (c.id === savedCourse.id ? savedCourse : c))
+            .sort((a, b) => a.title.localeCompare(b.title, "ar"))
+        );
+        // Keep resource table course labels/departments in sync without requiring page refresh
+        setResources((prev) =>
+          prev.map((r) =>
+            r.course_id === savedCourse.id
+              ? {
+                  ...r,
+                  course: {
+                    id: savedCourse.id,
+                    title: savedCourse.title,
+                    slug: savedCourse.slug,
+                    course_code: savedCourse.course_code,
+                    department: savedCourse.department,
+                  },
+                }
+              : r
+          )
+        );
+      } else {
+        setCoursesList((prev) =>
+          [...prev, savedCourse].sort((a, b) => a.title.localeCompare(b.title, "ar"))
+        );
+      }
 
       showNotification(
         "success",
-        data.message || `تمت إضافة مساق "${created.title}" بنجاح! أصبح جاهزاً للرفع الآن.`
+        data.message ||
+          (isEditing
+            ? `تم تحديث مساق "${savedCourse.title}" بنجاح!`
+            : `تمت إضافة مساق "${savedCourse.title}" بنجاح! أصبح جاهزاً للرفع الآن.`)
       );
 
       // Reset and close
       setIsAddCourseOpen(false);
-      setNewCourseTitle("");
-      setNewCourseSlug("");
-      setNewCourseCode("");
-      setNewCourseDescription("");
-      setNewCourseOrder(0);
+      populateCourseForm(null);
     } catch (err) {
       setCourseError(err instanceof Error ? err.message : "حدث خطأ غير متوقع.");
     } finally {
@@ -1066,18 +1143,27 @@ ${formattedQuestions}
           </button>
         </div>
 
-        {/* Action Button: Add New Course */}
-        <button
-          type="button"
-          onClick={() => {
-            setCourseError(null);
-            setIsAddCourseOpen(true);
-          }}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer shrink-0"
-        >
-          <span>➕</span>
-          <span>إضافة مساق جديد</span>
-        </button>
+        {/* Action Buttons: Edit Course + Add New Course */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {coursesList.length > 0 && (
+            <button
+              type="button"
+              onClick={openEditCourseModal}
+              className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground shadow-sm hover:bg-secondary active:scale-95 transition-all cursor-pointer shrink-0"
+            >
+              <span>✏️</span>
+              <span>تعديل مساق</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openCreateCourseModal}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer shrink-0"
+          >
+            <span>➕</span>
+            <span>إضافة مساق جديد</span>
+          </button>
+        </div>
       </div>
 
       {/* Pending Moderation Queue Alert Banner */}
@@ -2452,7 +2538,7 @@ ${formattedQuestions}
         </div>
       )}
 
-      {/* ─── 6. Add New Course Modal ───────────────────────────────────────── */}
+      {/* ─── 6. Add / Edit Course Modal ────────────────────────────────────── */}
       {isAddCourseOpen && (
         <div
           role="dialog"
@@ -2464,11 +2550,13 @@ ${formattedQuestions}
             <div className="flex items-center justify-between border-b border-border p-5 sm:p-6 shrink-0 bg-secondary/30">
               <div>
                 <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-                  <span className="text-xl">📚</span>
-                  <span>إضافة مساق دراسي جديد</span>
+                  <span className="text-xl">{editingCourseId ? "✏️" : "📚"}</span>
+                  <span>{editingCourseId ? "تعديل بيانات المساق" : "إضافة مساق دراسي جديد"}</span>
                 </h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  يصبح المساق متاحاً فوراً في قوائم رفع الموارد وصفحات المواد.
+                  {editingCourseId
+                    ? "غيّر القسم (مثلاً من متطلبات إلى اختياري) أو عدّل الاسم والمعرف وسيتحدث فوراً."
+                    : "يصبح المساق متاحاً فوراً في قوائم رفع الموارد وصفحات المواد."}
                 </p>
               </div>
               <button
@@ -2485,11 +2573,35 @@ ${formattedQuestions}
             </div>
 
             {/* Form Body */}
-            <form onSubmit={handleCreateCourse} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+            <form onSubmit={handleSaveCourse} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
               {courseError && (
                 <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-center gap-2">
                   <span>⚠️</span>
                   <span>{courseError}</span>
+                </div>
+              )}
+
+              {/* Course Picker (Edit Mode Only) */}
+              {editingCourseId && (
+                <div className="space-y-1.5 rounded-xl border border-primary/25 bg-primary/5 p-3">
+                  <label className="text-xs font-bold text-foreground">
+                    اختر المساق المراد تعديله
+                  </label>
+                  <select
+                    value={editingCourseId}
+                    onChange={(e) => {
+                      const picked = coursesList.find((c) => c.id === e.target.value) || null;
+                      if (picked) populateCourseForm(picked);
+                    }}
+                    disabled={isSubmittingCourse}
+                    className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm font-medium text-foreground focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
+                  >
+                    {coursesList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title} {c.department?.name ? `— (${c.department.name})` : ""}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               )}
 
@@ -2642,7 +2754,12 @@ ${formattedQuestions}
                   {isSubmittingCourse ? (
                     <>
                       <span className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      <span>جارٍ الحفظ والإنشاء...</span>
+                      <span>{editingCourseId ? "جارٍ حفظ التعديلات..." : "جارٍ الحفظ والإنشاء..."}</span>
+                    </>
+                  ) : editingCourseId ? (
+                    <>
+                      <span>💾</span>
+                      <span>حفظ تعديلات المساق</span>
                     </>
                   ) : (
                     <>
