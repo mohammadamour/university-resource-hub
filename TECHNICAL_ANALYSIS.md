@@ -1461,7 +1461,9 @@ If and when student-facing paid features are introduced, they must strictly foll
 
 ## 12. Codebase Audit, LOC Footprint & Growth Projections (Dec 2, 2026)
 
-> **Full Report (Gitignored):** See [`CODEBASE_AUDIT.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/CODEBASE_AUDIT.md) for the complete December 2, 2026 audit, per-file breakdown, ESLint diagnostics, and feature-by-feature LOC estimates.
+> **Full Reports (Gitignored in `local_notes/`):**
+> - [`local_notes/CODEBASE_AUDIT.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/local_notes/CODEBASE_AUDIT.md) — December 2, 2026 codebase audit, per-file LOC breakdown, ESLint diagnostics, and feature-by-feature growth projections.
+> - [`local_notes/ANALYTICS_AND_SQL.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/local_notes/ANALYTICS_AND_SQL.md) — December 2, 2026 production telemetry baseline (`3,046` unique student IDs, `12,194` actions) and the full all-time Supabase SQL cookbook.
 
 - **Verified Codebase Snapshot (Commit `eedc003`, 68 days / 153 commits since Sep 25, 2026):**
   - **First-Party App Source (`src/` excl. `quiz_seeds/`):** **62 files / 17,243 LOC** (`15,595` non-empty, `1,220` comment lines).
