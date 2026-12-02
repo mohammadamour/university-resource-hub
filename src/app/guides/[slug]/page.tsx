@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
-import { SITE_NAME } from "@/lib/constants";
 import type { Metadata } from "next";
 
 interface GuidePageProps {
@@ -175,8 +174,11 @@ export async function generateMetadata({
   }
 
   return {
-    title: `${guide.title} | ${SITE_NAME}`,
+    title: guide.title,
     description: guide.sections[0]?.content.slice(0, 150),
+    alternates: {
+      canonical: `/guides/${slug}`,
+    },
   };
 }
 

@@ -114,6 +114,7 @@ Whenever you detect an architectural decision or assumption that creates a scali
 Because the user wants to monitor real student behavior, catch silent device bugs early, and keep a close pulse on campus growth without adding bloated third-party SDKs, future AI agents MUST actively participate in telemetry reviews:
 
 ### Where Data Lives (3 Sources)
+
 1. **Supabase (`analytics_events` & `quiz_attempts`):**
    - Run the saved diagnostic queries in [`TECHNICAL_ANALYSIS.md` (§10.2 #8)](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/TECHNICAL_ANALYSIS.md) inside **Supabase Dashboard -> SQL Editor**.
    - Covers: readable live feed, session length (`session_end`), zero-action bounce rate, actions per session, returning-visitor frequency (`visit_number` / repeat days), top read/downloaded/WhatsApp-shared resources, quiz funnel (`quiz_attempts`), and real device errors (`pdf_reader_error`).
@@ -123,6 +124,7 @@ Because the user wants to monitor real student behavior, catch silent device bug
    - Real-time notifications for new student/admin uploads and unexpected HTTP `500` API errors.
 
 ### Proactive Reminder Rule for Agents
+
 - Whenever a new batch of campus visits lands, right after deploying a production feature/fix, or when the user checks in about growth/bugs:
   - **Proactively remind the user** to open **Supabase -> SQL Editor** (plus Vercel Analytics / Discord if relevant), run the saved queries from [`TECHNICAL_ANALYSIS.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/TECHNICAL_ANALYSIS.md), and paste the CSV/results back into chat so you can interpret patterns, spot device-specific errors (`pdf_reader_error`), and prioritize fixes.
 - **Founder Test Traffic Exclusion:**
@@ -137,6 +139,7 @@ Because the user wants to monitor real student behavior, catch silent device bug
 When conversations get long and context becomes diluted, the user will request a session handoff summary to initialize a fresh agent conversation without losing momentum or architectural context.
 
 ### 📋 Standard User Prompt (Copy-Paste Trigger)
+
 When ready to cycle chats, the user will copy and paste this exact prompt:
 
 ```text
@@ -150,7 +153,9 @@ Keep it dense, precise, and completely self-contained so the new agent can resum
 ```
 
 ### 📑 Agent Handoff Output Specification
+
 When asked for a handoff summary, the agent MUST produce a structured, high-density briefing using these 5 sections:
+
 1. **Target Objective & Context:** What high-level problem or milestone is being worked on.
 2. **Completed Architecture & Codebase Delta:** Detailed bullet points linking to modified files (`[file](file:///path)`) with concise rationale.
 3. **Current Git & Deployment State:** Active branch, latest commit hash, uncommitted changes, and deployment URLs.
@@ -164,10 +169,12 @@ When asked for a handoff summary, the agent MUST produce a structured, high-dens
 Adding a course is strictly an atomic database row addition + seed file sync. **Never** spend time grepping the codebase for hardcoded course lists, over-analyzing routing, or generating throwaway script files.
 
 ### 📍 Where Courses Live
+
 - **Runtime:** The `courses` table in Supabase PostgreSQL (queried dynamically by `/`, `/courses/[slug]`, `/upload`, and `/admin/resources`).
 - **Codebase Source of Truth:** [`supabase/seed.sql`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/supabase/seed.sql) (Section 2 for IT courses, Section 3 for University Requirements).
 
 ### ⚡ The Exact 2-Step Action
+
 1. **Update [`supabase/seed.sql`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/supabase/seed.sql):**
    Append the course row to the appropriate department's `INSERT INTO courses` statement:
    ```sql
@@ -186,6 +193,7 @@ Adding a course is strictly an atomic database row addition + seed file sync. **
    ```
 
 ### ⚠️ Behavioral Gotchas (Never Forget)
+
 - **Homepage Visibility Rule (`DepartmentGrid.tsx`):** A newly added course with 0 approved resources is **deliberately hidden from the homepage grid** to prevent empty card clutter. It appears **immediately** in the `/upload` dropdown and at its direct URL `/courses/[slug]`. Once the first approved resource is attached, it surfaces on the homepage automatically.
 - **Arabic Typography Standard:** Always connect the conjunction "و" to the subsequent word without spaces (`الشبكات وتراسل البيانات`, NOT `الشبكات و تراسل البيانات`), matching the rest of the course catalog and standard Arabic orthography.
 
@@ -196,6 +204,7 @@ Adding a course is strictly an atomic database row addition + seed file sync. **
 When the user states **"I'm on phone"**, **"I'm out of home"**, or indicates they are controlling the computer remotely from a mobile device:
 
 ### ⚡ Behavioral Rules for Mobile Control
+
 1. **Branch Isolation:**
    - Always verify and operate on the dedicated branch (`mobile-dispatch` or the active task branch) so any misstep can be reverted with zero risk to `main`.
 2. **Audit Logging in [`PHONE_ACTIONS_LOG.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/PHONE_ACTIONS_LOG.md):**
@@ -212,4 +221,16 @@ When the user states **"I'm on phone"**, **"I'm out of home"**, or indicates the
      > `[B] Option 2 — reason`  
      > _"Reply with A or B."_
 
+## Session Handoff Protocol (`handoff.md`)
 
+- `handoff.md` is a temporary, git-ignored scratchpad used to pass active context between fresh chat threads.
+- **When I say "wrap up", "prepare handoff", or ask to reset the chat:**
+  1. Ensure `handoff.md` is listed in `.gitignore` (add it if missing) and create/overwrite `handoff.md` in the project root.
+  2. Keep it strictly under **50 lines** using bullet points—no fluff, no conversation history, and no explanations of things already documented in `AGENTS.md` or `technical-analysis.md`.
+  3. Include only these 4 sections:
+     - **Current Goal:** What we are actively building or fixing right now.
+     - **Done & Changed Files:** Bullet list of completed changes and exact file paths modified.
+     - **Current State / Blockers:** Exact status (e.g., passing/failing tests, active errors, or unfinished logic).
+     - **Immediate Next Step:** The exact first action or file to edit in the next chat.
+  4. Confirm once `handoff.md` is saved so I can safely open a new thread.
+- **When starting a new thread:** If I say "resume" or "continue from handoff", read `handoff.md` first (and only read `technical-analysis.md` if needed for the specific files listed), then execute the Immediate Next Step.

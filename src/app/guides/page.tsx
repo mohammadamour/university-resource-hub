@@ -1,12 +1,14 @@
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
-import { SITE_NAME } from "@/lib/constants";
 import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: `أدلة ونصائح | ${SITE_NAME}`,
-  description: "أدلة عملية ونصائح للطلاب الجدد — كيف تتنقل في الجامعة بذكاء",
+  title: "أدلة ونصائح الطالب الجامعي",
+  description: "أدلة عملية ونصائح لطلاب جامعة جدارا الجدد — البوابات، المكتبة، وشبكة الجامعة.",
+  alternates: {
+    canonical: "/guides",
+  },
 };
 
 /**

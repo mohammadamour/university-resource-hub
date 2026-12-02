@@ -8,8 +8,12 @@ import { verifyAdminSecret } from "@/lib/admin-auth";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "مساهمة بمادة دراسية أو ملخص | ملخصات",
+  title: "مساهمة بمادة دراسية أو ملخص",
   description: "شارك زملاءك الطلبة بملخصاتك ومصادرك الدراسية في منصة ملخصات.",
+  robots: {
+    index: false,
+    follow: true,
+  },
 };
 
 interface UploadPageProps {

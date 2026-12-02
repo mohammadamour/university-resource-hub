@@ -220,7 +220,7 @@ function buildCourseShareDescription(course: CourseWithResources): string {
 
   const fallbackDesc =
     course.description ||
-    `ملخصات ونماذج امتحانات لمادة ${course.title} — قراءة فورية بدون تسجيل`;
+    `ملخصات وأسئلة سنوات لمادة ${course.title} — جامعة جدارا (قراءة فورية بدون تسجيل)`;
 
   if (statsParts.length === 0) {
     return fallbackDesc;
@@ -228,7 +228,7 @@ function buildCourseShareDescription(course: CourseWithResources): string {
 
   const suffix = course.description
     ? course.description
-    : "قراءة فورية واختبارات مجانية بدون تسجيل";
+    : "جامعة جدارا • قراءة فورية وكويزات مجانية بدون تسجيل";
 
   return `${statsParts.join(" • ")} — ${suffix}`;
 }
@@ -258,6 +258,19 @@ export async function generateMetadata({
   return {
     title: displayTitle,
     description,
+    keywords: [
+      course.title,
+      ...(course.course_code ? [course.course_code] : []),
+      `ملخص ${course.title}`,
+      `ملخصات ${course.title}`,
+      `أسئلة سنوات ${course.title}`,
+      `كويز ${course.title}`,
+      `${course.title} جامعة جدارا`,
+      "ملخصات جدارا",
+      "ملخصات جامعة جدارا",
+      "molakhasat",
+      "mulakhasat",
+    ],
     alternates: {
       canonical: canonicalPath,
     },
