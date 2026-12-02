@@ -68,6 +68,7 @@
     - [11.5 Direct Micro-Supporter Tips (Buy Me a Coffee & Jordan CliQ)](#115-direct-micro-supporter-tips-buy-me-a-coffee--jordan-cliq)
     - [11.6 Ecosystem Synergies: AI Workspace & Study Suite Upsell](#116-ecosystem-synergies-ai-workspace--study-suite-upsell)
     - [11.7 The Macro Moat: Proof of Work for Scholarships & Global Mobility](#117-the-macro-moat-proof-of-work-for-scholarships--global-mobility)
+12. [Codebase Audit, LOC Footprint & Growth Projections (Dec 2, 2026)](#12-codebase-audit-loc-footprint--growth-projections-dec-2-2026)
 
 ---
 
@@ -1458,4 +1459,24 @@ If and when student-facing paid features are introduced, they must strictly foll
 
 ---
 
-_Maintained continuously during development. Last updated: November 27, 2026._
+## 12. Codebase Audit, LOC Footprint & Growth Projections (Dec 2, 2026)
+
+> **Full Report (Gitignored):** See [`CODEBASE_AUDIT.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/CODEBASE_AUDIT.md) for the complete December 2, 2026 audit, per-file breakdown, ESLint diagnostics, and feature-by-feature LOC estimates.
+
+- **Verified Codebase Snapshot (Commit `eedc003`, 68 days / 153 commits since Sep 25, 2026):**
+  - **First-Party App Source (`src/` excl. `quiz_seeds/`):** **62 files / 17,243 LOC** (`15,595` non-empty, `1,220` comment lines).
+  - **All Engineering Code (`src/` excl. `quiz_seeds/` + `scripts/` + `supabase/`):** **73 files / 18,935 LOC**.
+  - **Distribution Highlights:** `src/components/features/` holds **49.4%** (`8,526 LOC` across 11 files), `src/app/api/` holds **15.8%** (`2,725 LOC`), `src/app/` pages/CSS hold **14.2%** (`2,452 LOC`), and `src/lib/` + `pipeline/` + `supabase/` clients hold **14.4%** (`2,491 LOC`).
+  - **Monolith Concentration:** 4 files (`AdminResourceManager.tsx` `2,779`, `ResourceList.tsx` `1,397`, `UploadForm.tsx` `1,339`, `NativeQuiz.tsx` `1,063`) account for **6,578 LOC (38.1% of `src/`)**.
+- **Code Health & Key Gaps:**
+  - `npx tsc --noEmit` passes with **0 errors**.
+  - `npx eslint src scripts` reports **11 errors / 9 warnings** (`react-hooks/set-state-in-effect`, `no-explicit-any` in `watermark.ts`, `react-hooks/purity` in `NativeQuiz.tsx`), and `eslint.config.mjs` currently scans vendored `public/workers/pdf.worker.min.mjs` (~1,871 noise warnings).
+  - **0 automated test files**, duplicate `createAdminClient` in 2 routes (`quiz/record-attempt`, `upload/progress/[resourceId]`), `?key=` admin URL exposure, unthrottled public write APIs, and `AGENTS.md` Tailwind v4 doc drift.
+- **Growth Projections (`src/` App LOC):**
+  - **Steady Maintenance (3–6 mo):** **18,450 – 19,250 LOC** (`+1,200` to `+2,000`).
+  - **Planned Roadmap Execution (P0/P1 + Tier 2/3, 3–6 mo):** **20,500 – 22,500 LOC** + **1,200 – 2,000 test LOC** (`+4,500` to `+6,800` total).
+  - **Multi-University & Monetization Scale (6–12 mo):** **24,000 – 28,500 LOC** + **2,500 – 4,000 test LOC** (`+8,000` to `+13,000` total; requires splitting `AdminResourceManager.tsx` and adding Vitest CI first).
+
+---
+
+_Maintained continuously during development. Last updated: December 2, 2026._
