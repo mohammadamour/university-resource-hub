@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { createClient as createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { track } from "@/lib/analytics";
 import type { ResourceType, TargetExam } from "@/types/database";
 
 export interface CourseResourceSummary {
@@ -158,6 +159,29 @@ export default function UploadForm({
   const [existingOpen, setExistingOpen] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const hasTrackedUploadViewRef = useRef(false);
+
+  // Track passive /upload page visits so we can diagnose upload funnel drop-offs
+  useEffect(() => {
+    if (hasTrackedUploadViewRef.current || typeof window === "undefined") return;
+    hasTrackedUploadViewRef.current = true;
+    track({
+      eventType: "upload_view",
+      courseId: initialCourseId || undefined,
+      metadata: {
+        has_prefilled_course: Boolean(initialCourseId),
+        referrer_host: document.referrer
+          ? (() => {
+              try {
+                return new URL(document.referrer).hostname || null;
+              } catch {
+                return null;
+              }
+            })()
+          : null,
+      },
+    });
+  }, [initialCourseId]);
 
   // Synchronize initialCourseId and initialTitle when props change
   useEffect(() => {
@@ -333,15 +357,30 @@ export default function UploadForm({
     if (isLinkResource) {
       if (!linkUrl.trim() || !selectedCourseId || !title.trim()) {
         setErrorMessage("يرجى ملء جميع الحقول الإلزامية وإدخال الرابط الخارجي.");
+        track({
+          eventType: "upload_validation_error",
+          courseId: selectedCourseId || undefined,
+          metadata: { reason: "missing_link_fields", resource_type: resourceType },
+        });
         return;
       }
       if (!linkUrl.startsWith("http://") && !linkUrl.startsWith("https://")) {
         setErrorMessage("يرجى إدخال رابط صحيح يبدأ بـ https:// أو http://");
+        track({
+          eventType: "upload_validation_error",
+          courseId: selectedCourseId || undefined,
+          metadata: { reason: "invalid_link_protocol", resource_type: resourceType },
+        });
         return;
       }
     } else {
       if (!file || !selectedCourseId || !title.trim()) {
         setErrorMessage("يرجى ملء جميع الحقول الإلزامية واختيار ملف PDF.");
+        track({
+          eventType: "upload_validation_error",
+          courseId: selectedCourseId || undefined,
+          metadata: { reason: "missing_pdf_fields", resource_type: resourceType },
+        });
         return;
       }
     }
@@ -350,6 +389,16 @@ export default function UploadForm({
     const submittedTitle = title.trim();
     const submittedType = resourceType;
     const submittedFileSize = file ? file.size : null;
+
+    track({
+      eventType: "upload_start",
+      courseId: submittedCourseId,
+      resourceTitle: submittedTitle,
+      metadata: {
+        resource_type: submittedType,
+        file_size_bytes: submittedFileSize,
+      },
+    });
 
     const optimisticallyAddResource = (newId: string) => {
       setCourses((prevCourses) =>
@@ -548,6 +597,13 @@ export default function UploadForm({
         );
         setSuccessResourceId(resourceId);
         optimisticallyAddResource(resourceId);
+        track({
+          eventType: "upload_success",
+          resourceId,
+          courseId: submittedCourseId,
+          resourceTitle: submittedTitle,
+          metadata: { resource_type: submittedType },
+        });
 
         if (adminSecret) {
           setTimeout(() => {
@@ -631,6 +687,16 @@ export default function UploadForm({
         setProgressPercent(100);
         setStatusLog("تم استلام الملف بنجاح وإرساله للمراجعة! شكراً لمساهمتك القيّمة.");
         setSuccessResourceId(resourceId);
+        track({
+          eventType: "upload_success",
+          resourceId,
+          courseId: submittedCourseId,
+          resourceTitle: submittedTitle,
+          metadata: {
+            resource_type: submittedType,
+            file_size_bytes: submittedFileSize,
+          },
+        });
       }
 
       // Reset behavior: Admin auto-resets after 5s for rapid batches; Guest state remains frozen for reading
@@ -643,7 +709,18 @@ export default function UploadForm({
         setIsSubmitting(false);
       }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "حدث خطأ غير متوقع أثناء الرفع.");
+      const errorMsg = err instanceof Error ? err.message : "حدث خطأ غير متوقع أثناء الرفع.";
+      track({
+        eventType: "upload_error",
+        courseId: submittedCourseId,
+        resourceTitle: submittedTitle,
+        metadata: {
+          resource_type: submittedType,
+          file_size_bytes: submittedFileSize,
+          error: errorMsg.slice(0, 200),
+        },
+      });
+      setErrorMessage(errorMsg);
       setIsSubmitting(false);
       setCurrentStepIndex(-1);
       setProgressPercent(0);

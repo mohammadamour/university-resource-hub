@@ -24,7 +24,14 @@ export interface TrackEventPayload {
 const IGNORE_FLAG_KEY = "molakhasat_ignore_analytics";
 const VISIT_STATS_KEY = "molakhasat_visit_stats";
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000; // 30-min inactivity splits visits
-const LIFECYCLE_EVENTS = new Set(["session_end", "home_view", "pdf_reader_error"]);
+// Passive page-view / error events do not count as active interactions for bounce rate
+const LIFECYCLE_EVENTS = new Set([
+  "session_end",
+  "home_view",
+  "course_view",
+  "upload_view",
+  "pdf_reader_error",
+]);
 
 interface VisitStats {
   count: number;
@@ -165,10 +172,17 @@ export function initSessionTracking(initialPath: string): void {
   if (entryPath === "/" && !hasTrackedHomeThisVisit) {
     hasTrackedHomeThisVisit = true;
     let referrerHost: string | null = null;
+    let utmSource: string | null = null;
+    let utmMedium: string | null = null;
+    let refParam: string | null = null;
     try {
       if (document.referrer) {
         referrerHost = new URL(document.referrer).hostname || null;
       }
+      const params = new URLSearchParams(window.location.search);
+      utmSource = params.get("utm_source");
+      utmMedium = params.get("utm_medium");
+      refParam = params.get("ref");
     } catch {
       referrerHost = null;
     }
@@ -179,6 +193,9 @@ export function initSessionTracking(initialPath: string): void {
         visit_number: visitStats.count,
         is_returning: visitStats.count > 1,
         referrer_host: referrerHost,
+        utm_source: utmSource,
+        utm_medium: utmMedium,
+        ref: refParam,
       },
     });
   }
@@ -253,6 +270,12 @@ export function flushSessionSummary(trigger: "hidden" | "pagehide"): void {
   lastFlushedActionsCount = sessionActionsCount;
 
   const visitStats = getOrUpdateVisitStats();
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const isIos = /iPhone|iPad|iPod/i.test(ua);
+  const isInAppBrowser =
+    /WhatsApp|FBAN|FBAV|Instagram|Snapchat|Line\//i.test(ua) ||
+    (isIos && !/Safari/i.test(ua));
+
   sendBeaconPayload({
     eventType: "session_end",
     metadata: {
@@ -264,6 +287,8 @@ export function flushSessionSummary(trigger: "hidden" | "pagehide"): void {
       bounced: sessionActionsCount === 0,
       visit_number: visitStats.count,
       is_returning: visitStats.count > 1,
+      is_ios: isIos,
+      is_inapp_browser: isInAppBrowser,
       trigger,
     },
   });

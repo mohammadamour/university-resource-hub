@@ -154,7 +154,7 @@ export default function ResourceList({
     [savedResources]
   );
 
-  // Track course page view once on mount (preserving ISR by reading URL params in effect)
+  // Track course page view (passive lifecycle) vs deep-linked resource share hit (active)
   useEffect(() => {
     if (hasTrackedViewRef.current || typeof window === "undefined") return;
     hasTrackedViewRef.current = true;
@@ -168,7 +168,9 @@ export default function ResourceList({
         : undefined;
 
       track({
-        eventType: "resource_view",
+        // Keep `resource_view` only for explicit deep-linked resource visits; normal course
+        // landings emit passive `course_view` so course bounce rates reflect real actions.
+        eventType: deepLinkedId ? "resource_view" : "course_view",
         resourceId: matched?.id,
         courseId,
         courseSlug,
@@ -184,7 +186,7 @@ export default function ResourceList({
       });
     } catch {
       track({
-        eventType: "resource_view",
+        eventType: "course_view",
         courseId,
         courseSlug,
         metadata: {

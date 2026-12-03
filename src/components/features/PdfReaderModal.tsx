@@ -12,6 +12,7 @@ import type { Resource } from "@/types/database";
 import BookmarkIcon from "@/components/ui/BookmarkIcon";
 import { track } from "@/lib/analytics";
 import { getDownloadUrl } from "@/lib/utils";
+import { ensurePromiseWithResolvers } from "@/lib/polyfills";
 
 interface PdfReaderModalProps {
   resource: Resource;
@@ -238,6 +239,9 @@ export default function PdfReaderModal({
 
     async function initPdf() {
       try {
+        // Polyfill ES2024 Promise.withResolvers() before loading pdfjs-dist on iOS 16 / older Android
+        ensurePromiseWithResolvers();
+
         // Use pdf.js legacy build: modern pdfjs-dist v6 uses ES2025 Uint8Array.prototype.toHex(),
         // which throws `a.toHex is not a function` on Android Chrome <140 / Xiaomi MiuiBrowser.
         const pdfjsLib = await import("pdfjs-dist/legacy/build/pdf.mjs");

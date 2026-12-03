@@ -68,7 +68,7 @@ Never ask the user to re-explain the stack or the architecture. Here is everythi
   - **Do NOT run `git commit` yourself** during standard desktop sessions.
   - **Always provide a clean, descriptive terminal snippet** at the end of your response with `git add` and `git commit -m "..."` using conventional commit style.
   - The user will copy and paste this command themselves into their terminal.
-- **Exception (Mobile Out-of-Home Dispatch Mode — §7):** When the user explicitly activates `"I'm on phone"` / `"I'm out of home"` mode and instructs you to commit directly on the isolated `mobile-dispatch` branch (never `main`), verify you are on `mobile-dispatch`, commit cleanly, and log the commit hash in `PHONE_ACTIONS_LOG.md`.
+- **Exception (Mobile Out-of-Home Dispatch Mode — §7):** When the user explicitly activates `"I'm on phone"` / `"I'm out of home"` mode and instructs you to commit directly on the isolated `mobile-dispatch` branch (never `main`), verify you are on `mobile-dispatch`, commit cleanly, and log the commit hash in `local_notes/PHONE_ACTIONS_LOG.md`.
 
 ### 📖 Rule 4: Living Technical Analysis & Token-Efficient Reading
 
@@ -207,8 +207,8 @@ When the user states **"I'm on phone"**, **"I'm out of home"**, or indicates the
 
 1. **Branch Isolation:**
    - Always verify and operate on the dedicated branch (`mobile-dispatch` or the active task branch) so any misstep can be reverted with zero risk to `main`.
-2. **Audit Logging in [`PHONE_ACTIONS_LOG.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/PHONE_ACTIONS_LOG.md):**
-   - Every file modification, schema addition, script run, or architectural decision completed while in this mode **MUST be logged** in [`PHONE_ACTIONS_LOG.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/PHONE_ACTIONS_LOG.md) (gitignored).
+2. **Audit Logging in [`local_notes/PHONE_ACTIONS_LOG.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/local_notes/PHONE_ACTIONS_LOG.md):**
+   - Every file modification, schema addition, script run, or architectural decision completed while in this mode **MUST be logged** in [`local_notes/PHONE_ACTIONS_LOG.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/local_notes/PHONE_ACTIONS_LOG.md) (gitignored).
    - This ensures the founder has a full chronological changelog waiting when they return to their desk.
 3. **High Signal-to-Noise & Extreme Conciseness:**
    - The user cannot easily read long essays or complex code blocks on a mobile screen. Keep explanations to 1–3 punchy bullet points.
@@ -221,16 +221,16 @@ When the user states **"I'm on phone"**, **"I'm out of home"**, or indicates the
      > `[B] Option 2 — reason`  
      > _"Reply with A or B."_
 
-## Session Handoff Protocol (`handoff.md`)
+## Session Handoff Protocol (`local_notes/handoff.md`)
 
-- `handoff.md` is a temporary, git-ignored scratchpad used to pass active context between fresh chat threads.
+- `local_notes/handoff.md` is a temporary, git-ignored scratchpad used to pass active context between fresh chat threads.
 - **When I say "wrap up", "prepare handoff", or ask to reset the chat:**
-  1. Ensure `handoff.md` is listed in `.gitignore` (add it if missing) and create/overwrite `handoff.md` in the project root.
+  1. Ensure `local_notes/` is listed in `.gitignore` (add it if missing) and create/overwrite `local_notes/handoff.md`.
   2. Keep it strictly under **50 lines** using bullet points—no fluff, no conversation history, and no explanations of things already documented in `AGENTS.md` or `technical-analysis.md`.
   3. Include only these 4 sections:
      - **Current Goal:** What we are actively building or fixing right now.
      - **Done & Changed Files:** Bullet list of completed changes and exact file paths modified.
      - **Current State / Blockers:** Exact status (e.g., passing/failing tests, active errors, or unfinished logic).
      - **Immediate Next Step:** The exact first action or file to edit in the next chat.
-  4. Confirm once `handoff.md` is saved so I can safely open a new thread.
-- **When starting a new thread:** If I say "resume" or "continue from handoff", read `handoff.md` first (and only read `technical-analysis.md` if needed for the specific files listed), then execute the Immediate Next Step.
+  4. Confirm once `local_notes/handoff.md` is saved so I can safely open a new thread.
+- **When starting a new thread:** If I say "resume" or "continue from handoff", read `local_notes/handoff.md` first (and only read `technical-analysis.md` if needed for the specific files listed), then execute the Immediate Next Step.

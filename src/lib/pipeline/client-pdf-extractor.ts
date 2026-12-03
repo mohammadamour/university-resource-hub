@@ -11,6 +11,8 @@
  * across all chapters, fitting comfortably within Gemini 3.5 Flash's context window.
  */
 
+import { ensurePromiseWithResolvers } from "@/lib/polyfills";
+
 const MAX_CHARS = 300_000;
 
 export interface ClientPdfExtractionResult {
@@ -30,6 +32,9 @@ export async function extractPdfMetadataAndText(
   file: File
 ): Promise<ClientPdfExtractionResult> {
   try {
+    // Polyfill Promise.withResolvers() for iOS 16 / older Android before loading pdfjs-dist
+    ensurePromiseWithResolvers();
+
     // Dynamic import using legacy build (ES2025 polyfills for mobile Android/Xiaomi/older Safari)
     const pdfjsLib = await import("pdfjs-dist/legacy/build/pdf.mjs");
 

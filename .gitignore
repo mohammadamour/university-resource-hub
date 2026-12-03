@@ -41,11 +41,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local project notes
-DISCRETE_MATH_PROJECT.md
-JOURNEY_DOCUMENTATION.md
-PHONE_ACTIONS_LOG.md
-handoff.md
+# local project notes (all kept inside gitignored local_notes/ folder)
 local_notes/
 
 
