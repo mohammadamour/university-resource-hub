@@ -487,6 +487,11 @@ POST /api/upload
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
+- **Course-Global Quiz Aggregation (Dec 3, 2026):**
+  - [`src/lib/quiz-aggregator.ts`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/src/lib/quiz-aggregator.ts) merges and deduplicates `quiz_data.questions` across all active resources in a course (attaching `sourceTitle` attribution and supporting `all` / `midterm` / `final` scopes).
+  - [`ResourceList.tsx`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/src/components/features/ResourceList.tsx) wires both the desktop sticky sidebar launcher (`"ابدأ الكويز الشامل"`) and a mobile top CTA banner to launch `<NativeQuiz scope="course" autoStart />` inside a portaled modal while preserving per-PDF docked quizzes.
+  - [`supabase/migrations/20261203_course_global_quizzes.sql`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/supabase/migrations/20261203_course_global_quizzes.sql) makes `quiz_attempts.resource_id` nullable and adds `scope` (`'resource' | 'course'`), with graceful schema-drift fallback in [`POST /api/quiz/record-attempt`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/src/app/api/quiz/record-attempt/route.ts).
+
 ---
 
 ### 3.4 SVG Circular Progress Ring Mathematics

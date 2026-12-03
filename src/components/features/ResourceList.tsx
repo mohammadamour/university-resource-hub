@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import type { Resource } from "@/types/database";
@@ -9,6 +10,7 @@ import BookmarkIcon from "@/components/ui/BookmarkIcon";
 import LogoMark from "@/components/ui/LogoMark";
 import { toggleSavedResource, useBookmarks } from "@/lib/bookmarks";
 import { track } from "@/lib/analytics";
+import { buildCourseGlobalQuizData, type CourseQuizScope } from "@/lib/quiz-aggregator";
 import { getDownloadUrl } from "@/lib/utils";
 
 // Code-split the pdf.js reader modal so initial course page JS pays 0 KB overhead
@@ -142,8 +144,11 @@ export default function ResourceList({
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<"all" | "official" | "summary" | "past_exam">("all");
+  const [selectedQuizScope, setSelectedQuizScope] = useState<CourseQuizScope>("all");
   const [selectedQuizCount, setSelectedQuizCount] = useState<5 | 10 | 20 | "all">(10);
   const [selectedQuizDifficulty, setSelectedQuizDifficulty] = useState<"balanced" | "easy" | "medium" | "hard">("balanced");
+  const [isGlobalQuizOpen, setIsGlobalQuizOpen] = useState(false);
+  const [globalQuizSessionKey, setGlobalQuizSessionKey] = useState(0);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasTrackedViewRef = useRef(false);
@@ -453,33 +458,39 @@ export default function ResourceList({
     [archiveResources]
   );
 
-  // Total interactive quiz questions across this course
-  const totalQuizQuestions = useMemo(() => {
-    return activeResources.reduce(
-      (sum, r) => sum + (r.quiz_data?.questions?.length ?? 0),
-      0
-    );
-  }, [activeResources]);
+  // Deduplicated course-global quiz bank aggregated across all active resources
+  const courseQuiz = useMemo(
+    () =>
+      buildCourseGlobalQuizData(activeResources, {
+        courseTitle,
+        examScope: selectedQuizScope,
+      }),
+    [activeResources, courseTitle, selectedQuizScope]
+  );
 
-  // Handler for sidebar "ابدأ الكويز" launcher button
+  // Lock background scroll & bind Escape key while course-global quiz modal is open
+  useEffect(() => {
+    if (!isGlobalQuizOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsGlobalQuizOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isGlobalQuizOpen]);
+
+  // Handler for sidebar & mobile-banner "ابدأ الكويز" global course quiz launcher
   const handleStartSidebarQuiz = () => {
-    const firstQuizResource = activeResources.find((r) => r.quiz_data?.questions?.length);
-    if (!firstQuizResource) {
+    if (!courseQuiz || courseQuiz.totalUniqueQuestions === 0) {
       showToast("لا تتوفر أسئلة كويز لهذه المادة حالياً 📝");
       return;
     }
-    const dock = document.getElementById(`quiz-${firstQuizResource.id}`);
-    if (dock) {
-      dock.scrollIntoView({ behavior: "smooth", block: "center" });
-      const trigger = dock.querySelector<HTMLButtonElement>("[data-quiz-start='true']");
-      if (trigger) trigger.click();
-      showToast("تم فتح الكويز التفاعلي 🎯");
-    } else {
-      document.getElementById(`res-${firstQuizResource.id}`)?.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
-    }
+    setGlobalQuizSessionKey((prev) => prev + 1);
+    setIsGlobalQuizOpen(true);
   };
 
   // Filter tabs definition: الكل -> خطة المادة / المرجع -> ملخصات دراسية -> أسئلة سنوات
@@ -936,8 +947,37 @@ export default function ResourceList({
       {/* ── Two-column layout: main shelves + sticky sidebar ──────────────── */}
       <div className="flex flex-col lg:flex-row gap-8 lg:gap-10 items-start">
 
-        {/* ── Main column: Filter Tabs + 4-tier shelf architecture ───────────── */}
+        {/* ── Main column: Mobile Quiz CTA + Filter Tabs + 4-tier shelf architecture ── */}
         <div className="flex-[999_1_560px] min-w-0 space-y-8 w-full">
+
+          {/* Mobile-only Global Course Quiz Banner (desktop uses sticky sidebar widget) */}
+          {courseQuiz && courseQuiz.totalUniqueQuestions > 0 && (
+            <div className="lg:hidden flex items-center justify-between gap-3 rounded-[20px] bg-btn text-btn-ink px-4 py-3.5 shadow-sm">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="bg-hi text-ink px-2 py-0.5 rounded-md font-heading text-xs font-bold shrink-0">
+                    اختبر نفسك
+                  </span>
+                  <span className="text-sm font-bold truncate">
+                    كويز شامل للمادة
+                  </span>
+                </div>
+                <p className="mt-1 text-xs opacity-85 truncate">
+                  {courseQuiz.allScopeCount} سؤالاً تفاعلياً
+                  {courseQuiz.sourceResourceCount > 1
+                    ? ` من ${courseQuiz.sourceResourceCount} مصادر`
+                    : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleStartSidebarQuiz}
+                className="min-h-[44px] shrink-0 rounded-[14px] bg-hi px-4 text-sm font-heading font-bold text-ink shadow-xs active:scale-95 transition-transform cursor-pointer"
+              >
+                ابدأ الآن ⚡
+              </button>
+            </div>
+          )}
 
           {/* Filter Tabs */}
           <div role="group" aria-label="نوع الملفات" className="flex flex-wrap gap-2.5">
@@ -1240,8 +1280,8 @@ export default function ResourceList({
         {/* ── Sidebar column: Quiz Launcher + Direct Link + Upload CTA ──────── */}
         <aside className="w-full lg:w-[320px] lg:max-w-[340px] shrink-0 flex flex-col gap-5 lg:sticky lg:top-24">
           
-          {/* 1. Quiz Launcher Card (Dark theme with Reem Kufi & SVG progress ring) */}
-          {totalQuizQuestions > 0 && (
+          {/* 1. Course-Global Quiz Launcher Card (Dark theme with Reem Kufi & SVG progress ring) */}
+          {courseQuiz && courseQuiz.allScopeCount > 0 && (
             <div className="bg-btn text-btn-ink rounded-[26px] p-6 flex flex-col gap-4.5 shadow-md">
               <div className="flex items-center justify-between gap-3">
                 <span className="bg-hi text-ink px-3 py-1 rounded-[9px] font-heading text-xl font-bold">
@@ -1254,31 +1294,73 @@ export default function ResourceList({
               </div>
 
               <p className="text-[15px] leading-relaxed opacity-90 m-0">
-                كويز تفاعلي من {totalQuizQuestions} سؤال، وكل إجابة معها شرح يوضح ليش.
+                كويز شامل من {courseQuiz.totalUniqueQuestions} سؤالاً
+                {courseQuiz.sourceResourceCount > 1
+                  ? ` (مجمّع من ${courseQuiz.sourceResourceCount} ملفات)`
+                  : ""}
+                ، وكل إجابة معها شرح يوضح ليش.
               </p>
+
+              {/* Optional Exam Scope Selector (shown when course has tagged midterm/final banks) */}
+              {(courseQuiz.midtermCount > 0 || courseQuiz.finalCount > 0) && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-[13px] opacity-80">نطاق الأسئلة</span>
+                  <div className="flex flex-wrap gap-2">
+                    {([
+                      { id: "all" as const, label: "كامل المادة", count: courseQuiz.allScopeCount },
+                      ...(courseQuiz.midtermCount > 0
+                        ? [{ id: "midterm" as const, label: "الميد", count: courseQuiz.midtermCount }]
+                        : []),
+                      ...(courseQuiz.finalCount > 0
+                        ? [{ id: "final" as const, label: "الفاينل", count: courseQuiz.finalCount }]
+                        : []),
+                    ]).map((sc) => {
+                      const isPicked = selectedQuizScope === sc.id;
+                      return (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          aria-pressed={isPicked}
+                          onClick={() => setSelectedQuizScope(sc.id)}
+                          className={`h-10 px-3 rounded-[12px] text-[13px] font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                            isPicked
+                              ? "bg-hi text-ink font-bold shadow-xs"
+                              : "bg-btn-ink/15 text-btn-ink hover:bg-btn-ink/25"
+                          }`}
+                        >
+                          <span>{sc.label}</span>
+                          <span className="text-[11px] opacity-75 font-mono">({sc.count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Question Count Selector */}
               <div className="flex flex-col gap-2">
                 <span className="text-[13px] opacity-80">عدد الأسئلة</span>
                 <div className="flex flex-wrap gap-2">
-                  {([5, 10, 20, "all"] as const).map((cnt) => {
-                    const isPicked = selectedQuizCount === cnt;
-                    return (
-                      <button
-                        key={cnt}
-                        type="button"
-                        aria-pressed={isPicked}
-                        onClick={() => setSelectedQuizCount(cnt)}
-                        className={`min-w-[46px] h-11 px-3.5 rounded-[12px] text-[14px] font-semibold transition-all cursor-pointer ${
-                          isPicked
-                            ? "bg-hi text-ink font-bold shadow-xs"
-                            : "bg-btn-ink/15 text-btn-ink hover:bg-btn-ink/25"
-                        }`}
-                      >
-                        {cnt === "all" ? "الكل" : cnt}
-                      </button>
-                    );
-                  })}
+                  {([5, 10, 20, "all"] as const)
+                    .filter((cnt) => cnt === "all" || cnt <= courseQuiz.totalUniqueQuestions)
+                    .map((cnt) => {
+                      const isPicked = selectedQuizCount === cnt;
+                      return (
+                        <button
+                          key={cnt}
+                          type="button"
+                          aria-pressed={isPicked}
+                          onClick={() => setSelectedQuizCount(cnt)}
+                          className={`min-w-[46px] h-11 px-3.5 rounded-[12px] text-[14px] font-semibold transition-all cursor-pointer ${
+                            isPicked
+                              ? "bg-hi text-ink font-bold shadow-xs"
+                              : "bg-btn-ink/15 text-btn-ink hover:bg-btn-ink/25"
+                          }`}
+                        >
+                          {cnt === "all" ? "الكل" : cnt}
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
 
@@ -1318,7 +1400,7 @@ export default function ResourceList({
                 onClick={handleStartSidebarQuiz}
                 className="h-[52px] rounded-[16px] bg-hi text-ink font-heading text-lg font-bold hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer w-full flex items-center justify-center mt-1"
               >
-                ابدأ الكويز
+                ابدأ الكويز الشامل
               </button>
             </div>
           )}
@@ -1386,6 +1468,39 @@ export default function ResourceList({
           onStartQuiz={handleStartQuizFromReader}
         />
       )}
+
+      {/* Course-Global Quiz Modal (Portaled above sticky Header & Drawers) */}
+      {isGlobalQuizOpen &&
+        courseQuiz &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={courseQuiz.quizData.sourceTitle || "اختبار شامل للمادة"}
+            dir="rtl"
+            className="fixed inset-0 z-[75] flex items-center justify-center bg-ink/60 backdrop-blur-xs p-3 sm:p-6 animate-in fade-in duration-150"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIsGlobalQuizOpen(false);
+            }}
+          >
+            <div className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-[28px] shadow-2xl">
+              <NativeQuiz
+                key={`global-${courseId || "course"}-${selectedQuizScope}-${globalQuizSessionKey}`}
+                quizData={courseQuiz.quizData}
+                sourceTitle={courseQuiz.quizData.sourceTitle}
+                scope="course"
+                courseId={courseId}
+                resourceId={null}
+                autoStart={true}
+                initialCount={selectedQuizCount}
+                initialMode={selectedQuizDifficulty}
+                onClose={() => setIsGlobalQuizOpen(false)}
+              />
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Floating Toast Notification */}
       {toastMessage && (

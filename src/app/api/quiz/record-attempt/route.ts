@@ -1,43 +1,27 @@
 import { NextResponse } from "next/server";
-import { createClient as createAdminClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import type { RecordAttemptPayload } from "@/types/database";
 import { sendOpsAlert } from "@/lib/ops-alerts";
 
 /**
- * Service-role client to reliably write quiz sessions and answers
- * regardless of guest/authenticated session state.
- */
-function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!url || !serviceKey) {
-    throw new Error(
-      "Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY"
-    );
-  }
-
-  return createAdminClient(url, serviceKey, {
-    auth: { persistSession: false },
-  });
-}
-
-/**
  * POST /api/quiz/record-attempt
  *
  * Records a student's completed quiz attempt and individual question diagnostics.
- * Supports anonymous guest sessions today (via guestSessionId from localStorage)
- * and authenticated user profiles seamlessly when Auth is active.
+ * Supports both single-resource quizzes (`resource_id` set) and course-global
+ * aggregated quizzes (`scope = 'course'`, `resource_id = null`).
  */
 export async function POST(request: Request) {
   try {
     const body: RecordAttemptPayload = await request.json();
 
+    const scope =
+      body.scope === "course" || !body.resourceId ? "course" : "resource";
+
     // 1. Validation of essential fields
     if (
-      !body.resourceId ||
       !body.courseId ||
+      (scope === "resource" && !body.resourceId) ||
       typeof body.totalQuestions !== "number" ||
       typeof body.score !== "number"
     ) {
@@ -61,29 +45,51 @@ export async function POST(request: Request) {
       // Unauthenticated guest request - expected in guest-first mode
     }
 
-    const adminClient = getAdminClient();
+    const adminClient = createAdminClient();
 
-    // 3. Insert Master Attempt Row
-    const { data: attempt, error: attemptError } = await adminClient
+    const baseAttemptRow = {
+      user_id: userId,
+      guest_session_id: userId ? null : body.guestSessionId || null,
+      resource_id: body.resourceId || null,
+      course_id: body.courseId,
+      total_questions: body.totalQuestions,
+      score: body.score,
+      score_percentage: body.scorePercentage,
+      difficulty_selected: body.difficultySelected || "balanced",
+      duration_seconds: body.durationSeconds || 0,
+    };
+
+    // 3. Insert Master Attempt Row (gracefully degrade if 20261203 migration hasn't run yet)
+    let { data: attempt, error: attemptError } = await adminClient
       .from("quiz_attempts")
-      .insert({
-        user_id: userId,
-        guest_session_id: userId ? null : body.guestSessionId || null,
-        resource_id: body.resourceId,
-        course_id: body.courseId,
-        total_questions: body.totalQuestions,
-        score: body.score,
-        score_percentage: body.scorePercentage,
-        difficulty_selected: body.difficultySelected || "balanced",
-        duration_seconds: body.durationSeconds || 0,
-      })
+      .insert({ ...baseAttemptRow, scope })
       .select("id")
       .single();
 
-    if (attemptError) {
+    if (attemptError?.code === "42703") {
+      // `scope` column not yet added in Supabase; retry without `scope`
+      ({ data: attempt, error: attemptError } = await adminClient
+        .from("quiz_attempts")
+        .insert(baseAttemptRow)
+        .select("id")
+        .single());
+    }
+
+    if (attemptError?.code === "23502" && scope === "course") {
+      // `resource_id` is still NOT NULL until 20261203_course_global_quizzes.sql runs
+      console.warn(
+        "[quiz-telemetry] Course-global attempt skipped: apply supabase/migrations/20261203_course_global_quizzes.sql"
+      );
+      return NextResponse.json({
+        success: false,
+        pendingMigration: true,
+      });
+    }
+
+    if (attemptError || !attempt) {
       console.error("[quiz-telemetry] Failed to insert attempt:", attemptError);
       await sendOpsAlert(
-        `🚨 خطأ 500 في تسجيل محاولة كويز (/api/quiz/record-attempt)\n**المورد:** ${body.resourceId}\n**السبب:** ${attemptError.message}`
+        `🚨 خطأ 500 في تسجيل محاولة كويز (/api/quiz/record-attempt)\n**المساق:** ${body.courseId}\n**السبب:** ${attemptError?.message || "Unknown"}`
       );
       return NextResponse.json(
         { error: "Failed to persist quiz attempt" },

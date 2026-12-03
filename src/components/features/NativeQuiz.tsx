@@ -14,7 +14,12 @@ export interface NativeQuizProps {
   quizData: QuizData;
   sourceTitle?: string;
   defaultOpen?: boolean;
-  resourceId?: string;
+  /** Skip the intro/config screens and jump straight into an active session */
+  autoStart?: boolean;
+  initialCount?: number | "all";
+  initialMode?: QuizSelectionMode;
+  scope?: "resource" | "course";
+  resourceId?: string | null;
   courseId?: string;
   onClose?: () => void;
 }
@@ -143,6 +148,10 @@ export default function NativeQuiz({
   quizData,
   sourceTitle,
   defaultOpen = false,
+  autoStart = false,
+  initialCount,
+  initialMode,
+  scope = "resource",
   resourceId,
   courseId,
   onClose,
@@ -150,18 +159,30 @@ export default function NativeQuiz({
   const bank: QuizQuestion[] = quizData?.questions || [];
   const bankSize = bank.length;
 
-  // Initial volume selection (10 questions is our smart default)
+  // Initial volume selection (10 questions is our smart default unless overridden by course sidebar)
   const defaultCount = useMemo(() => (bankSize <= 10 ? bankSize : 10), [bankSize]);
+  const resolvedInitialCount = useMemo(() => {
+    if (initialCount === "all") return bankSize;
+    if (typeof initialCount === "number" && initialCount > 0) {
+      return Math.min(initialCount, bankSize);
+    }
+    return defaultCount;
+  }, [initialCount, bankSize, defaultCount]);
+  const resolvedInitialMode: QuizSelectionMode = initialMode ?? "balanced";
+  const historyKey =
+    scope === "course" && courseId ? `course_${courseId}` : resourceId || undefined;
 
   // Session & UI States
-  const [isOpen, setIsOpen] = useState(defaultOpen);
-  const [isConfiguring, setIsConfiguring] = useState(bankSize > 10 && !defaultOpen);
-  const [selectedCount, setSelectedCount] = useState<number>(defaultCount);
-  const [selectedMode, setSelectedMode] = useState<QuizSelectionMode>("balanced");
+  const [isOpen, setIsOpen] = useState(defaultOpen || autoStart);
+  const [isConfiguring, setIsConfiguring] = useState(
+    bankSize > 10 && !defaultOpen && !autoStart
+  );
+  const [selectedCount, setSelectedCount] = useState<number>(resolvedInitialCount);
+  const [selectedMode, setSelectedMode] = useState<QuizSelectionMode>(resolvedInitialMode);
 
   // Active sampled questions for this session
   const [sessionData, setSessionData] = useState<SampleResult>(() =>
-    sampleAndShuffle(bank, defaultCount, "balanced")
+    sampleAndShuffle(bank, resolvedInitialCount, resolvedInitialMode)
   );
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -180,19 +201,19 @@ export default function NativeQuiz({
   } | null>(null);
 
   useEffect(() => {
-    if (!resourceId) return;
+    if (!historyKey) return;
     try {
       const raw = localStorage.getItem("molakhasat_quiz_history");
       if (raw) {
         const history = JSON.parse(raw);
-        if (history[resourceId]) {
-          setLastAttempt(history[resourceId]);
+        if (history[historyKey]) {
+          setLastAttempt(history[historyKey]);
         }
       }
     } catch {
       // Safe fallback for restricted or private browsing modes
     }
-  }, [resourceId]);
+  }, [historyKey]);
 
   // Diagnostics Timing & Beacon Safeguards
   const startTimeRef = useRef<number>(Date.now());
@@ -204,19 +225,27 @@ export default function NativeQuiz({
       hasTrackedStartRef.current = true;
       track({
         eventType: "quiz_start",
-        resourceId,
+        resourceId: resourceId ?? undefined,
         courseId,
         resourceTitle: sourceTitle,
         metadata: {
           question_count: questionCount,
           difficulty_mode: selectedMode,
           bank_size: bankSize,
+          scope,
           is_restart: isRestart,
         },
       });
     },
-    [resourceId, courseId, sourceTitle, selectedMode, bankSize]
+    [resourceId, courseId, sourceTitle, selectedMode, bankSize, scope]
   );
+
+  // Emit quiz_start automatically when launched straight into an active session (e.g. course sidebar)
+  useEffect(() => {
+    if (autoStart && !hasTrackedStartRef.current && sessionData.questions.length > 0) {
+      trackQuizStart(sessionData.questions.length, false);
+    }
+  }, [autoStart, sessionData.questions.length, trackQuizStart]);
 
   const activeQuestions = sessionData.questions;
   const totalQuestions = activeQuestions.length;
@@ -337,25 +366,34 @@ export default function NativeQuiz({
 
   // ─── TELEMETRY BEACON & LOCAL STORAGE: Log completed attempt ─────────────
   useEffect(() => {
-    if (!isFinished || hasLoggedAttemptRef.current || !resourceId || !courseId) return;
+    if (
+      !isFinished ||
+      hasLoggedAttemptRef.current ||
+      !courseId ||
+      (!resourceId && scope !== "course")
+    ) {
+      return;
+    }
     hasLoggedAttemptRef.current = true;
 
     // Save to local storage for anonymous guest retention
-    try {
-      const LOCAL_KEY = "molakhasat_quiz_history";
-      const existingRaw = localStorage.getItem(LOCAL_KEY);
-      const history = existingRaw ? JSON.parse(existingRaw) : {};
-      const newAttempt = {
-        score,
-        total: activeQuestions.length,
-        percentage: scorePercentage,
-        completedAt: Date.now(),
-      };
-      history[resourceId] = newAttempt;
-      localStorage.setItem(LOCAL_KEY, JSON.stringify(history));
-      setLastAttempt(newAttempt);
-    } catch {
-      // Ignore storage errors in private browsing
+    if (historyKey) {
+      try {
+        const LOCAL_KEY = "molakhasat_quiz_history";
+        const existingRaw = localStorage.getItem(LOCAL_KEY);
+        const history = existingRaw ? JSON.parse(existingRaw) : {};
+        const newAttempt = {
+          score,
+          total: activeQuestions.length,
+          percentage: scorePercentage,
+          completedAt: Date.now(),
+        };
+        history[historyKey] = newAttempt;
+        localStorage.setItem(LOCAL_KEY, JSON.stringify(history));
+        setLastAttempt(newAttempt);
+      } catch {
+        // Ignore storage errors in private browsing
+      }
     }
 
     const durationSeconds = Math.max(
@@ -364,8 +402,9 @@ export default function NativeQuiz({
     );
 
     const payload: RecordAttemptPayload = {
-      resourceId,
+      resourceId: resourceId ?? null,
       courseId,
+      scope,
       guestSessionId: getOrCreateGuestId(),
       totalQuestions: activeQuestions.length,
       score,
@@ -395,7 +434,7 @@ export default function NativeQuiz({
     // Metadata gives us score distribution for understanding how hard our quizzes are
     track({
       eventType: "quiz_complete",
-      resourceId,
+      resourceId: resourceId ?? undefined,
       courseId,
       resourceTitle: sourceTitle,
       metadata: {
@@ -404,11 +443,14 @@ export default function NativeQuiz({
         score_percentage: scorePercentage,
         duration_seconds: durationSeconds,
         difficulty_mode: selectedMode,
+        scope,
       },
     });
   }, [
     isFinished,
     resourceId,
+    historyKey,
+    scope,
     courseId,
     sourceTitle,
     activeQuestions.length,
@@ -921,8 +963,14 @@ export default function NativeQuiz({
         </div>
       </div>
 
-      {/* Tags Row: Topic & Difficulty */}
+      {/* Tags Row: Source (course-global) + Topic + Difficulty */}
       <div className="flex flex-wrap items-center gap-2 pt-3">
+        {scope === "course" && currentQuestion?.sourceTitle && (
+          <span className="inline-flex items-center gap-1 rounded-lg border border-hi/60 bg-hi/20 px-2.5 py-1 text-xs font-semibold text-ink max-w-[260px] truncate">
+            <span aria-hidden="true">📄</span>
+            <span className="truncate">{currentQuestion.sourceTitle}</span>
+          </span>
+        )}
         {currentQuestion?.topic && (
           <span className="inline-flex items-center rounded-lg border border-line bg-paper px-3 py-1 text-xs font-medium text-muted">
             {currentQuestion.topic}

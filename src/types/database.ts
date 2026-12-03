@@ -75,6 +75,10 @@ export interface QuizQuestion {
   topic?: string;
   subtopic?: string;
   tags?: string[];
+  // Optional client-side attribution when merged into a course-global quiz bank
+  sourceTitle?: string;
+  sourceResourceId?: string;
+  targetExam?: string | null;
 }
 
 export interface QuizData {
@@ -152,8 +156,9 @@ export interface QuizAttempt {
   id: string;
   user_id: string | null;
   guest_session_id: string | null;
-  resource_id: string;
+  resource_id: string | null;
   course_id: string;
+  scope?: "resource" | "course";
   total_questions: number;
   score: number;
   score_percentage: number;
@@ -178,8 +183,9 @@ export interface QuizAttemptAnswer {
  * Payload sent from <NativeQuiz /> to /api/quiz/record-attempt upon completion
  */
 export interface RecordAttemptPayload {
-  resourceId: string;
+  resourceId?: string | null;
   courseId: string;
+  scope?: "resource" | "course";
   guestSessionId?: string | null;
   totalQuestions: number;
   score: number;
