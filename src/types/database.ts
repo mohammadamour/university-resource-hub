@@ -64,6 +64,8 @@ export interface Course {
 
 export type ResourceStatus = "processing" | "active" | "pending" | "rejected";
 
+export type QuestionExamScope = "midterm" | "final";
+
 export interface QuizQuestion {
   question: string;
   options: string[]; // Always exactly 4 options
@@ -71,6 +73,7 @@ export interface QuizQuestion {
   explanation: string; // Explanation of the correct answer
   // Optional metadata for adaptive testing and diagnostic categorization
   difficulty?: "easy" | "medium" | "hard";
+  examScope?: QuestionExamScope; // "midterm" = midterm chapters only; "final" = post-midterm chapters
   chapter?: string;
   topic?: string;
   subtopic?: string;

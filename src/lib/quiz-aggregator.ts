@@ -1,13 +1,18 @@
-import type { QuizData, QuizQuestion, Resource } from "@/types/database";
+import type { QuestionExamScope, QuizData, QuizQuestion, Resource } from "@/types/database";
 
-export type CourseQuizScope = "all" | "midterm" | "final";
+/**
+ * Strict 2-category course exam modes:
+ * - "final_all": Comprehensive Final/All exam covering the entire course (midterm + post-midterm/final + general)
+ * - "midterm":   Midterm-only material (strictly excludes final/post-midterm and untagged general files)
+ */
+export type CourseQuizScope = "final_all" | "midterm";
 
 export interface CourseQuizAggregation {
   quizData: QuizData;
   totalUniqueQuestions: number;
   allScopeCount: number;
   midtermCount: number;
-  finalCount: number;
+  finalOnlyCount: number;
   sourceResourceCount: number;
 }
 
@@ -22,8 +27,26 @@ function getExamSortRank(targetExam: string | null | undefined): number {
 }
 
 /**
+ * Resolves a question's effective exam scope with backwards-compatible fallback:
+ * 1. Explicit per-question `question.examScope` ("midterm" | "final") wins.
+ * 2. Otherwise inherits from parent resource `target_exam` ("midterm" -> "midterm", "final" -> "final").
+ * 3. Resources with `target_exam === "other"` stay `undefined` (included in Final/All, excluded from Midterm).
+ */
+function resolveEffectiveQuestionScope(
+  question: QuizQuestion,
+  parentTargetExam: string | null | undefined
+): QuestionExamScope | undefined {
+  if (question.examScope === "midterm" || question.examScope === "final") {
+    return question.examScope;
+  }
+  if (parentTargetExam === "midterm") return "midterm";
+  if (parentTargetExam === "final") return "final";
+  return undefined;
+}
+
+/**
  * Aggregates quiz questions across all active resources in a course into a single
- * deduplicated course-global bank, attaching source resource attribution to each question.
+ * deduplicated course-global bank, attaching source attribution and resolved `examScope`.
  */
 export function buildCourseGlobalQuizData(
   resources: Resource[],
@@ -32,7 +55,7 @@ export function buildCourseGlobalQuizData(
     examScope?: CourseQuizScope;
   }
 ): CourseQuizAggregation | null {
-  const examScope = options?.examScope ?? "all";
+  const examScope: CourseQuizScope = options?.examScope ?? "final_all";
   const courseTitle = options?.courseTitle;
 
   const activeQuizResources = resources
@@ -57,11 +80,10 @@ export function buildCourseGlobalQuizData(
     return null;
   }
 
-  // Deduplicate across the full course first so counts stay consistent across scope pills
   const seenAll = new Set<string>();
   const allQuestions: QuizQuestion[] = [];
   const midtermQuestions: QuizQuestion[] = [];
-  const finalQuestions: QuizQuestion[] = [];
+  let finalOnlyCount = 0;
 
   for (const res of activeQuizResources) {
     const questions = res.quiz_data?.questions ?? [];
@@ -74,18 +96,20 @@ export function buildCourseGlobalQuizData(
       if (!key || seenAll.has(key)) continue;
       seenAll.add(key);
 
+      const resolvedScope = resolveEffectiveQuestionScope(q, res.target_exam);
       const enriched: QuizQuestion = {
         ...q,
+        examScope: resolvedScope,
         sourceTitle: res.title,
         sourceResourceId: res.id,
         targetExam: res.target_exam ?? null,
       };
 
       allQuestions.push(enriched);
-      if (res.target_exam === "midterm") {
+      if (resolvedScope === "midterm") {
         midtermQuestions.push(enriched);
-      } else if (res.target_exam === "final") {
-        finalQuestions.push(enriched);
+      } else if (resolvedScope === "final") {
+        finalOnlyCount++;
       }
     }
   }
@@ -97,16 +121,12 @@ export function buildCourseGlobalQuizData(
   const scopedQuestions =
     examScope === "midterm" && midtermQuestions.length > 0
       ? midtermQuestions
-      : examScope === "final" && finalQuestions.length > 0
-      ? finalQuestions
       : allQuestions;
 
-  const scopeSuffix =
+  const scopeLabel =
     examScope === "midterm" && midtermQuestions.length > 0
-      ? " (مادة الميد)"
-      : examScope === "final" && finalQuestions.length > 0
-      ? " (مادة الفاينل)"
-      : "";
+      ? "اختبار الميد"
+      : "اختبار شامل (الفاينل / الكل)";
 
   const usedResourceIds = new Set(
     scopedQuestions.map((q) => q.sourceResourceId).filter(Boolean)
@@ -117,14 +137,12 @@ export function buildCourseGlobalQuizData(
       version: 1,
       questions: scopedQuestions,
       generatedAt: new Date().toISOString(),
-      sourceTitle: courseTitle
-        ? `اختبار شامل — ${courseTitle}${scopeSuffix}`
-        : `اختبار شامل للمادة${scopeSuffix}`,
+      sourceTitle: courseTitle ? `${scopeLabel} — ${courseTitle}` : scopeLabel,
     },
     totalUniqueQuestions: scopedQuestions.length,
     allScopeCount: allQuestions.length,
     midtermCount: midtermQuestions.length,
-    finalCount: finalQuestions.length,
+    finalOnlyCount,
     sourceResourceCount: usedResourceIds.size,
   };
 }

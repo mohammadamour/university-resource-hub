@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sanitizeTextForPostgres } from "@/lib/utils";
 import { sendOpsAlert } from "@/lib/ops-alerts";
-import type { QuizQuestion, QuizData } from "@/types/database";
+import type { QuizQuestion, QuizData, QuestionExamScope } from "@/types/database";
 import { isAdminRequest } from "@/lib/admin-auth";
 
 interface RouteProps {
@@ -162,6 +162,27 @@ function sanitizeQuestion(
   if (q.difficulty === "easy" || q.difficulty === "medium" || q.difficulty === "hard") {
     difficulty = q.difficulty;
   }
+
+  let examScope: QuestionExamScope | undefined;
+  const rawScope =
+    typeof q.examScope === "string"
+      ? q.examScope
+      : typeof q.exam_scope === "string"
+      ? q.exam_scope
+      : typeof q.scope === "string"
+      ? q.scope
+      : "";
+  const normalizedScope = rawScope.trim().toLowerCase();
+  if (normalizedScope === "midterm" || normalizedScope === "mid") {
+    examScope = "midterm";
+  } else if (
+    normalizedScope === "final" ||
+    normalizedScope === "post_midterm" ||
+    normalizedScope === "post-midterm"
+  ) {
+    examScope = "final";
+  }
+
   const chapter =
     typeof q.chapter === "string"
       ? sanitizeTextForPostgres(q.chapter) || undefined
@@ -183,6 +204,7 @@ function sanitizeQuestion(
     correctIndex,
     explanation: sanitizeTextForPostgres(explanation),
     difficulty,
+    ...(examScope ? { examScope } : {}),
     ...(chapter ? { chapter } : {}),
     ...(topic ? { topic } : {}),
     ...(tags && tags.length > 0 ? { tags } : {}),

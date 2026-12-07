@@ -1,5 +1,5 @@
 import dns from "node:dns";
-import type { QuizData, QuizQuestion } from "@/types/database";
+import type { QuizData, QuizQuestion, QuestionExamScope } from "@/types/database";
 
 // Force IPv4 resolution to prevent 30-second IPv6 socket timeouts
 try {
@@ -312,6 +312,14 @@ function buildShuffledQuestion(
     difficulty = q.difficulty;
   }
 
+  let examScope: QuestionExamScope | undefined;
+  if (typeof q.examScope === "string") {
+    const sc = q.examScope.trim().toLowerCase();
+    if (sc === "midterm" || sc === "mid") examScope = "midterm";
+    else if (sc === "final" || sc === "post_midterm") examScope = "final";
+  }
+
+  const chapter = typeof q.chapter === "string" && q.chapter.trim() ? q.chapter.trim() : undefined;
   const topic = typeof q.topic === "string" && q.topic.trim() ? q.topic.trim() : undefined;
 
   return {
@@ -320,6 +328,8 @@ function buildShuffledQuestion(
     correctIndex,
     explanation: finalExplanation,
     difficulty,
+    ...(examScope ? { examScope } : {}),
+    ...(chapter ? { chapter } : {}),
     topic,
   };
 }
@@ -363,8 +373,10 @@ RETURN ONLY VALID RAW JSON with NO markdown fences, NO backticks:
   "questions": [
     {
       "id": "q1",
+      "chapter": "الوحدة أو الفصل",
       "topic": "الموضوع (e.g. المنطق الرقمي، المصفوفات)",
       "difficulty": "medium",
+      "examScope": "midterm",
       "source_quote": "اقتباس نصي حرفي من الملخص المرفق...",
       "question": "نص السؤال باللغة العربية...",
       "step_by_step_derivation": "خطوات الحل الرياضي أو المنطقي بالتفصيل لإثبات الإجابة...",
@@ -430,8 +442,10 @@ RETURN ONLY VALID RAW JSON with NO markdown fences, NO backticks:
   "questions": [
     {
       "id": "new_1",
+      "chapter": "الوحدة أو الفصل",
       "topic": "الموضوع الجديد",
       "difficulty": "medium",
+      "examScope": "final",
       "source_quote": "اقتباس حرفي من المادة...",
       "question": "نص السؤال الجديد...",
       "step_by_step_derivation": "خطوات البرهان أو الحل...",

@@ -144,7 +144,7 @@ export default function ResourceList({
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<"all" | "official" | "summary" | "past_exam">("all");
-  const [selectedQuizScope, setSelectedQuizScope] = useState<CourseQuizScope>("all");
+  const [selectedQuizScope, setSelectedQuizScope] = useState<CourseQuizScope>("final_all");
   const [selectedQuizCount, setSelectedQuizCount] = useState<5 | 10 | 20 | "all">(10);
   const [selectedQuizDifficulty, setSelectedQuizDifficulty] = useState<"balanced" | "easy" | "medium" | "hard">("balanced");
   const [isGlobalQuizOpen, setIsGlobalQuizOpen] = useState(false);
@@ -1301,19 +1301,14 @@ export default function ResourceList({
                 ، وكل إجابة معها شرح يوضح ليش.
               </p>
 
-              {/* Optional Exam Scope Selector (shown when course has tagged midterm/final banks) */}
-              {(courseQuiz.midtermCount > 0 || courseQuiz.finalCount > 0) && (
+              {/* Strict 2-Category Exam Scope Selector (الفاينل / شامل vs الميد) */}
+              {courseQuiz.midtermCount > 0 && (
                 <div className="flex flex-col gap-2">
-                  <span className="text-[13px] opacity-80">نطاق الأسئلة</span>
+                  <span className="text-[13px] opacity-80">نطاق الامتحان</span>
                   <div className="flex flex-wrap gap-2">
                     {([
-                      { id: "all" as const, label: "كامل المادة", count: courseQuiz.allScopeCount },
-                      ...(courseQuiz.midtermCount > 0
-                        ? [{ id: "midterm" as const, label: "الميد", count: courseQuiz.midtermCount }]
-                        : []),
-                      ...(courseQuiz.finalCount > 0
-                        ? [{ id: "final" as const, label: "الفاينل", count: courseQuiz.finalCount }]
-                        : []),
+                      { id: "final_all" as const, label: "الفاينل / شامل", count: courseQuiz.allScopeCount },
+                      { id: "midterm" as const, label: "الميد فقط", count: courseQuiz.midtermCount },
                     ]).map((sc) => {
                       const isPicked = selectedQuizScope === sc.id;
                       return (
@@ -1490,6 +1485,7 @@ export default function ResourceList({
                 quizData={courseQuiz.quizData}
                 sourceTitle={courseQuiz.quizData.sourceTitle}
                 scope="course"
+                courseExamMode={selectedQuizScope}
                 courseId={courseId}
                 resourceId={null}
                 autoStart={true}

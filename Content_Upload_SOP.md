@@ -100,9 +100,12 @@ Please audit this batch for accuracy and fairness:
 > Use this standardized prompt with **Claude, ChatGPT, or Gemini** when generating quiz banks from lecture slides, summaries, or past exams. Paste the resulting JSON directly into the **Admin Import Drawer (`📥`)** or save it in [`src/quiz_seeds/`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/src/quiz_seeds/).
 
 ```text
-Generate [15] multiple-choice questions strictly from the attached material. Return valid JSON only (no markdown fences, no intro text).
+Generate [30-40] high-yield multiple-choice questions strictly from the attached material. Return valid JSON only (no markdown fences, no intro text).
 
 Rules:
+- Coverage & `examScope`: Cover all chapters evenly—do NOT overload Chapter 1. Tag EVERY question with `"examScope": "midterm"` (Midterm chapters / first half of course) or `"examScope": "final"` (Post-Midterm chapters / second half of course).
+  * If the attached material covers the full course, aim for ~40-45% `"midterm"` and ~55-60% `"final"` so Final exam simulations are representative.
+  * If the attached material is strictly Midterm or strictly Post-Midterm, tag all questions accordingly.
 - Language loyalty: Match the source material's language (English for IT/Science/Math; Arabic for Arabic courses). For English materials, keep exam phrasing in English and optionally add a short Arabic translation in parentheses only for tough terms, e.g. `volatile (متطاير)`.
 - `options`: Exactly 4 unique choices. No "All/None of the above", no letter prefixes (A, B, C, D).
 - `correctIndex`: 0-based integer (0–3), distributed evenly across 0, 1, 2, 3.
@@ -118,6 +121,7 @@ JSON template:
       "chapter": "Ch 1: Information Technology, the Internet, and You",
       "topic": "Software Purpose",
       "difficulty": "easy",
+      "examScope": "midterm",
       "tags": ["definition"],
       "question": "What is the purpose of software?",
       "options": [
@@ -150,6 +154,7 @@ I'm uploading [screenshots / exam PDFs / course & lab PDFs] for [Course Name]. R
      "chapter": "...",
      "topic": "...",
      "difficulty": "easy | medium | hard",
+     "examScope": "midterm | final",
      "tags": ["..."],
      "question": "...",
      "options": ["...", "...", "...", "..."],
@@ -158,6 +163,7 @@ I'm uploading [screenshots / exam PDFs / course & lab PDFs] for [Course Name]. R
      }
      ]
      }
+   - Scope Tagging: Set `"examScope": "midterm"` for Midterm chapters (first half) and `"examScope": "final"` for Post-Midterm chapters (second half). On full-course batches, aim for ~40-45% `"midterm"` and ~55-60% `"final"`.
    - Language loyalty: Match the source language (Arabic for Arabic courses; English for IT/Science/Math, with brief Arabic in parentheses only for tough terms).
    - Options: Exactly 4 unique choices. No letter prefixes (A, B, C, D) and no "All/None of the above" (reframe True/False, 3-option, or "All of the above" items into 4 concrete choices).
    - Balance & Formatting: Distribute `correctIndex` evenly across 0, 1, 2, 3; target ~35% easy, 40% medium, 25% hard; use plain text + Unicode math only (never LaTeX `$...$`).

@@ -7,6 +7,7 @@ import type {
   QuizSelectionMode,
   RecordAttemptPayload,
 } from "@/types/database";
+import type { CourseQuizScope } from "@/lib/quiz-aggregator";
 import { track } from "@/lib/analytics";
 import { getOrCreateGuestId } from "@/lib/guest-session";
 
@@ -19,6 +20,7 @@ export interface NativeQuizProps {
   initialCount?: number | "all";
   initialMode?: QuizSelectionMode;
   scope?: "resource" | "course";
+  courseExamMode?: CourseQuizScope;
   resourceId?: string | null;
   courseId?: string;
   onClose?: () => void;
@@ -74,25 +76,33 @@ interface SampleResult {
   backfillNotice?: string;
 }
 
+interface PoolPickResult {
+  picked: QuizQuestion[];
+  backfillNotice?: string;
+}
+
 /**
- * Dynamically samples a subset of questions from the bank according to volume & mode.
- * Features priority backfill if a requested difficulty tier has fewer questions than requested.
+ * Picks up to `effectiveCount` questions from `pool` honoring difficulty mode.
  */
-function sampleAndShuffle(
-  bank: QuizQuestion[],
-  targetCount: number,
+function pickQuestionsByDifficulty(
+  pool: QuizQuestion[],
+  effectiveCount: number,
   mode: QuizSelectionMode
-): SampleResult {
-  const effectiveCount = Math.min(targetCount, bank.length);
+): PoolPickResult {
+  if (pool.length === 0 || effectiveCount <= 0) {
+    return { picked: [] };
+  }
+
+  const capped = Math.min(effectiveCount, pool.length);
 
   if (mode === "balanced") {
-    const easyTarget = Math.max(1, Math.round(effectiveCount * 0.4));
-    const medTarget = Math.max(1, Math.round(effectiveCount * 0.4));
-    const hardTarget = Math.max(1, effectiveCount - easyTarget - medTarget);
+    const easyTarget = Math.max(1, Math.round(capped * 0.4));
+    const medTarget = Math.max(1, Math.round(capped * 0.4));
+    const hardTarget = Math.max(0, capped - easyTarget - medTarget);
 
-    const easyPool = shuffleArray(bank.filter((q) => q.difficulty === "easy"));
-    const medPool = shuffleArray(bank.filter((q) => q.difficulty === "medium"));
-    const hardPool = shuffleArray(bank.filter((q) => q.difficulty === "hard"));
+    const easyPool = shuffleArray(pool.filter((q) => q.difficulty === "easy"));
+    const medPool = shuffleArray(pool.filter((q) => q.difficulty === "medium"));
+    const hardPool = shuffleArray(pool.filter((q) => q.difficulty === "hard"));
 
     const picked: QuizQuestion[] = [
       ...easyPool.slice(0, easyTarget),
@@ -100,31 +110,26 @@ function sampleAndShuffle(
       ...hardPool.slice(0, hardTarget),
     ];
 
-    if (picked.length < effectiveCount) {
+    if (picked.length < capped) {
       const pickedSet = new Set(picked);
-      const remaining = bank.filter((q) => !pickedSet.has(q));
-      picked.push(...shuffleArray(remaining).slice(0, effectiveCount - picked.length));
+      const remaining = pool.filter((q) => !pickedSet.has(q));
+      picked.push(...shuffleArray(remaining).slice(0, capped - picked.length));
     }
 
-    return {
-      questions: shuffleArray(picked).slice(0, effectiveCount).map(shuffleQuestionOptions),
-    };
+    return { picked: picked.slice(0, capped) };
   }
 
   if (mode === "all") {
-    return {
-      questions: shuffleArray(bank).map(shuffleQuestionOptions),
-    };
+    return { picked: shuffleArray(pool).slice(0, capped) };
   }
 
-  // Targeted difficulty mode with graceful fallback
-  const primaryPool = shuffleArray(bank.filter((q) => q.difficulty === mode));
-  const picked = primaryPool.slice(0, effectiveCount);
+  const primaryPool = shuffleArray(pool.filter((q) => q.difficulty === mode));
+  const picked = primaryPool.slice(0, capped);
   let backfillNotice: string | undefined;
 
-  if (picked.length < effectiveCount) {
-    const needed = effectiveCount - picked.length;
-    const fallbackPool = shuffleArray(bank.filter((q) => q.difficulty !== mode));
+  if (picked.length < capped) {
+    const needed = capped - picked.length;
+    const fallbackPool = shuffleArray(pool.filter((q) => q.difficulty !== mode));
     const backfilled = fallbackPool.slice(0, needed);
     picked.push(...backfilled);
 
@@ -133,12 +138,74 @@ function sampleAndShuffle(
       medium: "المتوسطة",
       hard: "المتقدمة",
     };
-    backfillNotice = `تم تضمين ${primaryPool.length} أسئلة من المستوى المطلوب + ${backfilled.length} أسئلة مساندة لعدم توفر المزيد من الأسئلة ${modeLabels[mode] || ""} في هذا الملخص.`;
+    backfillNotice = `تم تضمين ${primaryPool.length} أسئلة من المستوى المطلوب + ${backfilled.length} أسئلة مساندة لعدم توفر المزيد من الأسئلة ${modeLabels[mode] || ""} في هذا البنك.`;
   }
 
+  return { picked, backfillNotice };
+}
+
+/**
+ * Dynamically samples a subset of questions from the bank according to volume & mode.
+ * For comprehensive `final_all` course exams, stratifies ~65% post-midterm/general
+ * and ~35% midterm so large midterm banks never drown out final-period topics.
+ */
+function sampleAndShuffle(
+  bank: QuizQuestion[],
+  targetCount: number,
+  mode: QuizSelectionMode,
+  courseExamMode?: CourseQuizScope
+): SampleResult {
+  const effectiveCount = mode === "all" ? bank.length : Math.min(targetCount, bank.length);
+
+  if (courseExamMode === "final_all" && effectiveCount < bank.length) {
+    const postMidStrict = bank.filter((q) => q.examScope === "final");
+    const generalPool = bank.filter((q) => !q.examScope);
+    const midtermPool = bank.filter((q) => q.examScope === "midterm");
+    const nonMidPool = [...postMidStrict, ...generalPool];
+
+    if (nonMidPool.length > 0 && midtermPool.length > 0) {
+      // Aim ~65% post-midterm/general and ~35% midterm; backfill if either pool is smaller
+      let nonMidTarget = Math.min(nonMidPool.length, Math.round(effectiveCount * 0.65));
+      let midTarget = Math.min(midtermPool.length, effectiveCount - nonMidTarget);
+      if (nonMidTarget + midTarget < effectiveCount) {
+        const deficit = effectiveCount - (nonMidTarget + midTarget);
+        const extraNonMid = Math.min(nonMidPool.length - nonMidTarget, deficit);
+        nonMidTarget += extraNonMid;
+        midTarget += Math.min(midtermPool.length - midTarget, deficit - extraNonMid);
+      }
+
+      // Within non-midterm, favor explicitly tagged "final" questions over untagged general ones
+      let nonMidSelection: QuizQuestion[];
+      let nonMidNotice: string | undefined;
+      if (postMidStrict.length >= nonMidTarget) {
+        const res = pickQuestionsByDifficulty(postMidStrict, nonMidTarget, mode);
+        nonMidSelection = res.picked;
+        nonMidNotice = res.backfillNotice;
+      } else {
+        const strictRes = pickQuestionsByDifficulty(postMidStrict, postMidStrict.length, mode);
+        const genRes = pickQuestionsByDifficulty(
+          generalPool,
+          nonMidTarget - strictRes.picked.length,
+          mode
+        );
+        nonMidSelection = [...strictRes.picked, ...genRes.picked];
+        nonMidNotice = strictRes.backfillNotice || genRes.backfillNotice;
+      }
+
+      const midRes = pickQuestionsByDifficulty(midtermPool, midTarget, mode);
+      const combined = [...nonMidSelection, ...midRes.picked];
+
+      return {
+        questions: shuffleArray(combined).map(shuffleQuestionOptions),
+        backfillNotice: nonMidNotice || midRes.backfillNotice,
+      };
+    }
+  }
+
+  const singleRes = pickQuestionsByDifficulty(bank, effectiveCount, mode);
   return {
-    questions: shuffleArray(picked).map(shuffleQuestionOptions),
-    backfillNotice,
+    questions: shuffleArray(singleRes.picked).map(shuffleQuestionOptions),
+    backfillNotice: singleRes.backfillNotice,
   };
 }
 
@@ -152,6 +219,7 @@ export default function NativeQuiz({
   initialCount,
   initialMode,
   scope = "resource",
+  courseExamMode,
   resourceId,
   courseId,
   onClose,
@@ -170,7 +238,9 @@ export default function NativeQuiz({
   }, [initialCount, bankSize, defaultCount]);
   const resolvedInitialMode: QuizSelectionMode = initialMode ?? "balanced";
   const historyKey =
-    scope === "course" && courseId ? `course_${courseId}` : resourceId || undefined;
+    scope === "course" && courseId
+      ? `course_${courseId}_${courseExamMode || "final_all"}`
+      : resourceId || undefined;
 
   // Session & UI States
   const [isOpen, setIsOpen] = useState(defaultOpen || autoStart);
@@ -182,7 +252,7 @@ export default function NativeQuiz({
 
   // Active sampled questions for this session
   const [sessionData, setSessionData] = useState<SampleResult>(() =>
-    sampleAndShuffle(bank, resolvedInitialCount, resolvedInitialMode)
+    sampleAndShuffle(bank, resolvedInitialCount, resolvedInitialMode, courseExamMode)
   );
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -263,7 +333,7 @@ export default function NativeQuiz({
 
   // Start session with chosen parameters
   const handleStartSession = useCallback(() => {
-    const sampled = sampleAndShuffle(bank, selectedCount, selectedMode);
+    const sampled = sampleAndShuffle(bank, selectedCount, selectedMode, courseExamMode);
     setSessionData(sampled);
     setCurrentIndex(0);
     setSelectedOption(null);
@@ -277,7 +347,7 @@ export default function NativeQuiz({
     hasLoggedAttemptRef.current = false;
 
     trackQuizStart(sampled.questions.length, false);
-  }, [bank, selectedCount, selectedMode, trackQuizStart]);
+  }, [bank, selectedCount, selectedMode, courseExamMode, trackQuizStart]);
 
   // Option selection
   const handleSelectOption = useCallback(
@@ -322,7 +392,7 @@ export default function NativeQuiz({
 
   // Restart draws a FRESH random sample and fresh option shuffle from the bank
   const handleRestart = useCallback(() => {
-    const sampled = sampleAndShuffle(bank, selectedCount, selectedMode);
+    const sampled = sampleAndShuffle(bank, selectedCount, selectedMode, courseExamMode);
     setSessionData(sampled);
     setCurrentIndex(0);
     setSelectedOption(null);
@@ -334,7 +404,7 @@ export default function NativeQuiz({
     hasLoggedAttemptRef.current = false;
 
     trackQuizStart(sampled.questions.length, true);
-  }, [bank, selectedCount, selectedMode, trackQuizStart]);
+  }, [bank, selectedCount, selectedMode, courseExamMode, trackQuizStart]);
 
   const handleClose = useCallback(() => {
     setIsOpen(false);
