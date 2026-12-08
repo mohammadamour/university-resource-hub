@@ -166,8 +166,8 @@ function sampleAndShuffle(
     const nonMidPool = [...postMidStrict, ...generalPool];
 
     if (nonMidPool.length > 0 && midtermPool.length > 0) {
-      // Aim ~65% post-midterm/general and ~35% midterm; backfill if either pool is smaller
-      let nonMidTarget = Math.min(nonMidPool.length, Math.round(effectiveCount * 0.65));
+      // Aim ~70% post-midterm/general and ~30% midterm; backfill if either pool is smaller
+      let nonMidTarget = Math.min(nonMidPool.length, Math.round(effectiveCount * 0.7));
       let midTarget = Math.min(midtermPool.length, effectiveCount - nonMidTarget);
       if (nonMidTarget + midTarget < effectiveCount) {
         const deficit = effectiveCount - (nonMidTarget + midTarget);

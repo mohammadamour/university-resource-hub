@@ -4,46 +4,92 @@
 
 ---
 
-## 📋 1. البرومبت المعتمد لنسخه إلى الذكاء الاصطناعي (Master Prompt)
+## 📋 1. البرومبت الموحّد لتوليد الأسئلة (Unified Master Generation Prompt)
 
-انسخ البرومبت الموحد التالي وألصقه في محادثتك مع Claude أو ChatGPT أو Gemini مع إرفاق السلايدات أو الملخص (مطابق لمعيار [`Content_Upload_SOP.md`](file:///c:/Users/somet/Downloads/Coding/university%20resource%20hub/Content_Upload_SOP.md)):
+انسخ هذا البرومبت كما هو، وعدّل **فقط الـ 3 أسطر الأولى (`MY REQUEST FOR THIS RUN`)** لتحديد نوع الدفعة المطلوبة (ميد / فاينل / أسئلة سنوات غير مفهرسة)، ثم أرفق الملفات (السلايدات الرسمية + الملخص أو أسئلة السنوات):
 
 ```text
-Generate [30-40] high-yield multiple-choice questions strictly from the attached material. Return valid JSON only (no markdown fences, no intro text).
+[MY REQUEST FOR THIS RUN — WRITE WHAT YOU WANT HERE]:
+- Course Name: [e.g., Introduction to IT / التربية الوطنية]
+- Target Workflow: [Pick ONE: "Midterm Batch (15-20Q)" | "Post-Midterm Final Batch (20-25Q)" | "Unindexed Mixed Past-Exam Extraction (20-30Q)" | "Full-Course Split (20Q Midterm + 20Q Final)"]
+- Exclude Topics/Questions (if Post-Midterm): [Optional: paste Midterm topics or write "None / infer from attached Midterm file"]
+====================================================================
 
-Rules:
-- Coverage & `examScope`: Cover all chapters evenly—do NOT overload Chapter 1. Tag EVERY question with `"examScope": "midterm"` (Midterm chapters / first half of course) or `"examScope": "final"` (Post-Midterm chapters / second half of course).
-  * If the attached material covers the full course, aim for ~40-45% `"midterm"` and ~55-60% `"final"` so Final exam simulations are representative.
-  * If the attached material is strictly Midterm or strictly Post-Midterm, tag all questions accordingly.
-- Language loyalty: Match the source material's language (English for IT/Science/Math; Arabic for Arabic courses). For English materials, keep exam phrasing in English and optionally add a short Arabic translation in parentheses only for tough terms, e.g. `volatile (متطاير)`.
-- `options`: Exactly 4 unique choices. No "All/None of the above", no letter prefixes (A, B, C, D).
-- `correctIndex`: 0-based integer (0–3), distributed evenly across 0, 1, 2, 3.
-- `difficulty`: ~35% "easy", 40% "medium", 25% "hard".
-- Formatting: Plain text + Unicode math (∀, ¬, ∧, ∨, →, ≤, ≥, ≠, x², √). Never use LaTeX ($...$).
+You are an expert university professor and exam designer creating high-yield multiple-choice questions strictly from the attached course materials. Return VALID RAW JSON ONLY (no markdown fences, no commentary).
 
-JSON template:
+### WORKFLOWS (Execute ONLY the Target Workflow requested at the top):
+1. MIDTERM BATCH:
+   - Scope ONLY concepts covered in the attached Midterm summary / Midterm past exam (use attached official slides only to fact-check).
+   - Set `"examScope": "midterm"` on every question.
+   - Never include topics outside the Midterm material.
+2. POST-MIDTERM / FINAL BATCH:
+   - Focus strictly on post-Midterm chapters / Final exam material.
+   - Do NOT repeat or include topics listed in "Exclude Topics/Questions" or present in an attached Midterm file.
+   - Set `"examScope": "final"` on every question.
+3. UNINDEXED MIXED PAST-EXAM EXTRACTION:
+   - Extract, deduplicate, and standardize valid exam questions from the attached past papers / screenshots (use slides/summary to fact-check).
+   - ONLY set `"examScope": "midterm"` if the exam page/header explicitly states Midterm; otherwise set `"examScope": "final"` (never guess a Midterm cutoff).
+4. FULL-COURSE SPLIT (only when full syllabus boundaries are clear in the attached material):
+   - Balance ~45% `"examScope": "midterm"` (first half) and ~55% `"examScope": "final"` (second half), covering all chapters evenly without overloading Chapter 1.
+
+### STRICT QUALITY & ANTI-ERROR RULES:
+- IGNORE STUDENT MARKINGS: On scanned/screenshot past exams, completely IGNORE handwritten circles, ticks, highlights, or unverified student keys. Solve every question independently from the core material.
+- NO IMAGE-DEPENDENT QUESTIONS: Skip any question that relies on an image, circuit, graph, or diagram ("In the figure above...") UNLESS you can fully and unambiguously represent the data in plain text, code, or clean ASCII.
+- SOLVE FIRST (`explanation` BEFORE `correctIndex`): Write a concise, accurate `explanation` proving the right answer BEFORE choosing `correctIndex`.
+- EQUAL OPTION LENGTH & QUALITY: Provide exactly 4 unique choices with similar word count, grammar, and detail (never make the correct option noticeably longer or more detailed than distractors).
+- CLEAN OPTIONS: No letter prefixes (A, B, C, D, أ, ب) and NO "All of the above" / "None of the above" (reframe True/False, 3-option, or "All of the above" items into 4 concrete options).
+- DISTRIBUTION: Spread `correctIndex` (0–3) evenly across all 4 positions; aim for ~35% "easy", 40% "medium", 25% "hard".
+- LANGUAGE & FORMATTING: Match the material's language (English for IT/Science/Math, optionally adding brief Arabic in parentheses only for tough terms like `volatile (متطاير)`; Arabic for Arabic courses). Plain text + Unicode math only (∀, ¬, ∧, ∨, →, ≤, ≥, ≠, x², √) — NEVER use LaTeX ($...$).
+
+### EXACT JSON TEMPLATE:
 {
   "version": 1,
   "sourceTitle": "[Course / Resource Title]",
   "questions": [
     {
-      "chapter": "Ch 1: Information Technology, the Internet, and You",
-      "topic": "Software Purpose",
+      "chapter": "Ch 1: Topic / Unit Name",
+      "topic": "Specific Subtopic",
       "difficulty": "easy",
       "examScope": "midterm",
       "tags": ["definition"],
-      "question": "What is the purpose of software?",
+      "question": "Clear, self-contained question text?",
       "options": [
-        "To store data permanently",
-        "To connect computers to the Internet",
-        "To convert data into information",
-        "To display information on a monitor"
+        "Concrete option 1",
+        "Concrete option 2",
+        "Concrete option 3",
+        "Concrete option 4"
       ],
-      "correctIndex": 2,
-      "explanation": "Software processes raw data into useful information."
+      "explanation": "Step-by-step proof or rule explaining why the answer is right and why key traps are wrong.",
+      "correctIndex": 2
     }
   ]
 }
+```
+
+---
+
+## 🔍 1.5 برومبت التدقيق المستقل (Cross-Model Verification Prompt)
+
+افتح **محادثة جديدة** (يفضل في نموذج ذكاء اصطناعي **مختلف** عن الذي ولّد الأسئلة — مثلاً: التوليد عبر Gemini والتدقيق عبر Claude أو العكس) وأرفق **المادة الأساسية/السلايدات** مع الـ JSON الناتج:
+
+```text
+You are an independent senior university exam auditor. I generated the Quiz JSON below using another AI model from the attached course material(s). Do NOT trust the generator's `correctIndex` or `explanation`—audit and fix every single question independently.
+
+### AUDIT CHECKLIST (Check every question against attached materials):
+1. BLIND RE-SOLVE & FACT CHECK: Solve each question from scratch using the attached slides/book. Ignore any handwritten circles or student ticks in past-exam PDFs. If `correctIndex` is wrong or the explanation is flawed, fix both. If multiple options could be valid or the question is ambiguous/unsolvable, rewrite the distractors or DROP the question.
+2. IMAGE DEPENDENCY CHECK: Drop any question referencing a missing figure/diagram/graph unless all required data is completely present in text.
+3. METADATA & `examScope` AUDIT: Verify `examScope` ("midterm" vs "final"), `chapter`, `topic`, and `difficulty` ("easy" | "medium" | "hard") are accurate and consistent. If unsure whether an item is midterm, default conservatively to "final".
+4. OPTION & SCHEMA HYGIENE:
+   - Exactly 4 unique concrete options (no A/B/C/D prefixes, no "All/None of the above").
+   - Equalize option lengths so the correct answer is NOT visibly longer than distractors.
+   - Plain text + Unicode math only (convert any `$...$` LaTeX to Unicode like x², √, ≠, ≤, ≥, →).
+   - Deduplicate any repeated or near-identical questions.
+
+### OUTPUT FORMAT:
+1. First, print a brief bulleted **Audit Report** listing ONLY questions that were Fixed, Re-keyed, or Dropped (and why).
+2. Then output the complete, clean **Patched JSON** (valid JSON matching the input schema, ready to paste into Admin Import).
+
+[PASTE GENERATED JSON BELOW]:
 ```
 
 ---
