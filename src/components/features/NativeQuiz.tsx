@@ -15,6 +15,8 @@ export interface NativeQuizProps {
   quizData: QuizData;
   sourceTitle?: string;
   defaultOpen?: boolean;
+  /** Open directly into the State 2 session customizer modal (never State 1 docked bar) */
+  openToConfig?: boolean;
   /** Skip the intro/config screens and jump straight into an active session */
   autoStart?: boolean;
   initialCount?: number | "all";
@@ -215,6 +217,7 @@ export default function NativeQuiz({
   quizData,
   sourceTitle,
   defaultOpen = false,
+  openToConfig = false,
   autoStart = false,
   initialCount,
   initialMode,
@@ -224,35 +227,52 @@ export default function NativeQuiz({
   courseId,
   onClose,
 }: NativeQuizProps) {
-  const bank: QuizQuestion[] = quizData?.questions || [];
+  const bank: QuizQuestion[] = useMemo(() => quizData?.questions || [], [quizData]);
   const bankSize = bank.length;
+  const midtermPool = useMemo(
+    () => bank.filter((q) => q.examScope === "midterm"),
+    [bank]
+  );
+  const hasMidtermOptions = midtermPool.length > 0;
+
+  const [examMode, setExamMode] = useState<CourseQuizScope>(
+    courseExamMode ?? "final_all"
+  );
+  const activeBank = useMemo(
+    () => (examMode === "midterm" && hasMidtermOptions ? midtermPool : bank),
+    [examMode, hasMidtermOptions, midtermPool, bank]
+  );
+  const activeBankSize = activeBank.length;
 
   // Initial volume selection (10 questions is our smart default unless overridden by course sidebar)
-  const defaultCount = useMemo(() => (bankSize <= 10 ? bankSize : 10), [bankSize]);
+  const defaultCount = useMemo(() => (activeBankSize <= 10 ? activeBankSize : 10), [activeBankSize]);
   const resolvedInitialCount = useMemo(() => {
-    if (initialCount === "all") return bankSize;
+    if (initialCount === "all") return activeBankSize;
     if (typeof initialCount === "number" && initialCount > 0) {
-      return Math.min(initialCount, bankSize);
+      return Math.min(initialCount, activeBankSize);
     }
     return defaultCount;
-  }, [initialCount, bankSize, defaultCount]);
+  }, [initialCount, activeBankSize, defaultCount]);
   const resolvedInitialMode: QuizSelectionMode = initialMode ?? "balanced";
   const historyKey =
     scope === "course" && courseId
-      ? `course_${courseId}_${courseExamMode || "final_all"}`
+      ? `course_${courseId}_${examMode}`
       : resourceId || undefined;
 
   // Session & UI States
-  const [isOpen, setIsOpen] = useState(defaultOpen || autoStart);
+  const [isOpen, setIsOpen] = useState(defaultOpen || openToConfig || autoStart);
   const [isConfiguring, setIsConfiguring] = useState(
-    bankSize > 10 && !defaultOpen && !autoStart
+    openToConfig ||
+      ((activeBankSize > 10 || (scope === "course" && hasMidtermOptions)) &&
+        !defaultOpen &&
+        !autoStart)
   );
   const [selectedCount, setSelectedCount] = useState<number>(resolvedInitialCount);
   const [selectedMode, setSelectedMode] = useState<QuizSelectionMode>(resolvedInitialMode);
 
   // Active sampled questions for this session
   const [sessionData, setSessionData] = useState<SampleResult>(() =>
-    sampleAndShuffle(bank, resolvedInitialCount, resolvedInitialMode, courseExamMode)
+    sampleAndShuffle(activeBank, resolvedInitialCount, resolvedInitialMode, examMode)
   );
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -333,7 +353,13 @@ export default function NativeQuiz({
 
   // Start session with chosen parameters
   const handleStartSession = useCallback(() => {
-    const sampled = sampleAndShuffle(bank, selectedCount, selectedMode, courseExamMode);
+    const effectiveSelectedCount = Math.min(selectedCount, activeBankSize);
+    const sampled = sampleAndShuffle(
+      activeBank,
+      effectiveSelectedCount,
+      selectedMode,
+      examMode
+    );
     setSessionData(sampled);
     setCurrentIndex(0);
     setSelectedOption(null);
@@ -347,7 +373,7 @@ export default function NativeQuiz({
     hasLoggedAttemptRef.current = false;
 
     trackQuizStart(sampled.questions.length, false);
-  }, [bank, selectedCount, selectedMode, courseExamMode, trackQuizStart]);
+  }, [activeBank, activeBankSize, selectedCount, selectedMode, examMode, trackQuizStart]);
 
   // Option selection
   const handleSelectOption = useCallback(
@@ -392,7 +418,13 @@ export default function NativeQuiz({
 
   // Restart draws a FRESH random sample and fresh option shuffle from the bank
   const handleRestart = useCallback(() => {
-    const sampled = sampleAndShuffle(bank, selectedCount, selectedMode, courseExamMode);
+    const effectiveSelectedCount = Math.min(selectedCount, activeBankSize);
+    const sampled = sampleAndShuffle(
+      activeBank,
+      effectiveSelectedCount,
+      selectedMode,
+      examMode
+    );
     setSessionData(sampled);
     setCurrentIndex(0);
     setSelectedOption(null);
@@ -404,13 +436,13 @@ export default function NativeQuiz({
     hasLoggedAttemptRef.current = false;
 
     trackQuizStart(sampled.questions.length, true);
-  }, [bank, selectedCount, selectedMode, courseExamMode, trackQuizStart]);
+  }, [activeBank, activeBankSize, selectedCount, selectedMode, examMode, trackQuizStart]);
 
   const handleClose = useCallback(() => {
     setIsOpen(false);
-    setIsConfiguring(bankSize > 10);
+    setIsConfiguring(activeBankSize > 10 || (scope === "course" && hasMidtermOptions));
     if (onClose) onClose();
-  }, [bankSize, onClose]);
+  }, [activeBankSize, scope, hasMidtermOptions, onClose]);
 
   // Keyboard navigation: 1-4 for options, Enter/Space for next
   useEffect(() => {
@@ -561,9 +593,10 @@ export default function NativeQuiz({
           type="button"
           data-quiz-start="true"
           onClick={() => {
+            const shouldConfigure = activeBankSize > 10 || hasMidtermOptions;
             setIsOpen(true);
-            setIsConfiguring(bankSize > 10);
-            if (bankSize <= 10) {
+            setIsConfiguring(shouldConfigure);
+            if (!shouldConfigure) {
               handleStartSession();
             }
           }}
@@ -594,7 +627,7 @@ export default function NativeQuiz({
                 إعداد الكويز
               </h3>
               <p className="text-xs text-muted">
-                يتوفر في هذا الملخص بنك يضم {bankSize} سؤالاً تفاعلياً، ولكل سؤال شرح
+                يتوفر {activeBankSize} سؤالاً تفاعلياً في هذا النطاق، ولكل سؤال شرح
               </p>
             </div>
           </div>
@@ -609,6 +642,59 @@ export default function NativeQuiz({
         </div>
 
         <div className="my-5 space-y-5">
+          {/* Exam Period Scope Selector (shown when bank has midterm-tagged questions) */}
+          {(scope === "course" || hasMidtermOptions) && (
+            <div className="space-y-2.5">
+              <label className="text-xs sm:text-sm font-bold text-ink block">
+                نطاق الامتحان:
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={examMode === "final_all"}
+                  onClick={() => setExamMode("final_all")}
+                  className={`flex flex-col items-start rounded-2xl border p-3 text-start transition-all cursor-pointer ${
+                    examMode === "final_all"
+                      ? "border-2 border-btn bg-btn text-btn-ink shadow-xs"
+                      : "border border-line bg-paper text-ink hover:border-ink/40"
+                  }`}
+                >
+                  <span className="font-heading text-sm sm:text-base font-bold">
+                    الفاينل / شامل ({bankSize})
+                  </span>
+                  <span className={`text-[11px] mt-0.5 ${examMode === "final_all" ? "text-btn-ink/80" : "text-muted"}`}>
+                    تغطية كاملة للمادة
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!hasMidtermOptions}
+                  aria-pressed={examMode === "midterm"}
+                  onClick={() => {
+                    if (!hasMidtermOptions) return;
+                    setExamMode("midterm");
+                    setSelectedCount((prev) => Math.min(prev, midtermPool.length));
+                  }}
+                  className={`flex flex-col items-start rounded-2xl border p-3 text-start transition-all ${
+                    !hasMidtermOptions
+                      ? "border-line bg-paper/50 text-muted opacity-55 cursor-not-allowed"
+                      : examMode === "midterm"
+                      ? "border-2 border-btn bg-btn text-btn-ink shadow-xs cursor-pointer"
+                      : "border border-line bg-paper text-ink hover:border-ink/40 cursor-pointer"
+                  }`}
+                >
+                  <span className="font-heading text-sm sm:text-base font-bold">
+                    الميد فقط ({midtermPool.length})
+                  </span>
+                  <span className={`text-[11px] mt-0.5 ${examMode === "midterm" ? "text-btn-ink/80" : "text-muted"}`}>
+                    {hasMidtermOptions ? "مادة الميد فقط" : "لا توجد أسئلة ميد بعد"}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Section 1: Question Count Selector */}
           <div className="space-y-2.5">
             <label className="text-xs sm:text-sm font-bold text-ink block">
@@ -619,14 +705,14 @@ export default function NativeQuiz({
                 { count: 5, label: "5", note: "سريع" },
                 { count: 10, label: "10", note: "موصى به" },
                 { count: 20, label: "20", note: "مكثف" },
-                { count: bankSize, label: "الكل", note: `${bankSize} سؤال` },
+                { count: activeBankSize, label: "الكل", note: `${activeBankSize} سؤال` },
               ]
                 .filter((item, idx, arr) => {
-                  if (item.count > bankSize && item.count !== bankSize) return false;
+                  if (item.count > activeBankSize && item.count !== activeBankSize) return false;
                   return arr.findIndex((x) => x.count === item.count) === idx;
                 })
                 .map((item) => {
-                  const isSelected = selectedCount === item.count;
+                  const isSelected = Math.min(selectedCount, activeBankSize) === item.count;
                   return (
                     <button
                       key={item.count}
@@ -725,7 +811,7 @@ export default function NativeQuiz({
             onClick={handleStartSession}
             className="min-h-[50px] flex-1 sm:flex-initial rounded-xl bg-btn px-6 text-sm font-heading font-bold text-btn-ink shadow-md transition-all hover:opacity-90 active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
           >
-            <span>ابدأ الاختبار · {selectedCount} أسئلة</span>
+            <span>ابدأ الاختبار · {Math.min(selectedCount, activeBankSize)} أسئلة</span>
             <span>⚡</span>
           </button>
         </div>

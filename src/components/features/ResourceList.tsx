@@ -148,6 +148,7 @@ export default function ResourceList({
   const [selectedQuizCount, setSelectedQuizCount] = useState<5 | 10 | 20 | "all">(10);
   const [selectedQuizDifficulty, setSelectedQuizDifficulty] = useState<"balanced" | "easy" | "medium" | "hard">("balanced");
   const [isGlobalQuizOpen, setIsGlobalQuizOpen] = useState(false);
+  const [globalQuizAutoStart, setGlobalQuizAutoStart] = useState(true);
   const [globalQuizSessionKey, setGlobalQuizSessionKey] = useState(0);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -458,7 +459,17 @@ export default function ResourceList({
     [archiveResources]
   );
 
-  // Deduplicated course-global quiz bank aggregated across all active resources
+  // Full deduplicated bank (with per-question examScope) so the quiz modal can toggle scopes too
+  const courseQuizFull = useMemo(
+    () =>
+      buildCourseGlobalQuizData(activeResources, {
+        courseTitle,
+        examScope: "final_all",
+      }),
+    [activeResources, courseTitle]
+  );
+
+  // Scoped bank matching the desktop sidebar's selected exam scope
   const courseQuiz = useMemo(
     () =>
       buildCourseGlobalQuizData(activeResources, {
@@ -483,12 +494,13 @@ export default function ResourceList({
     };
   }, [isGlobalQuizOpen]);
 
-  // Handler for sidebar & mobile-banner "ابدأ الكويز" global course quiz launcher
-  const handleStartSidebarQuiz = () => {
-    if (!courseQuiz || courseQuiz.totalUniqueQuestions === 0) {
+  // Handler for sidebar (autoStart=true) & mobile-banner (autoStart=false -> opens modal customizer)
+  const handleStartGlobalQuiz = (autoStart = true) => {
+    if (!courseQuizFull || courseQuizFull.allScopeCount === 0) {
       showToast("لا تتوفر أسئلة كويز لهذه المادة حالياً 📝");
       return;
     }
+    setGlobalQuizAutoStart(autoStart);
     setGlobalQuizSessionKey((prev) => prev + 1);
     setIsGlobalQuizOpen(true);
   };
@@ -971,7 +983,7 @@ export default function ResourceList({
               </div>
               <button
                 type="button"
-                onClick={handleStartSidebarQuiz}
+                onClick={() => handleStartGlobalQuiz(false)}
                 className="min-h-[44px] shrink-0 rounded-[14px] bg-hi px-4 text-sm font-heading font-bold text-ink shadow-xs active:scale-95 transition-transform cursor-pointer"
               >
                 ابدأ الآن ⚡
@@ -1301,36 +1313,49 @@ export default function ResourceList({
                 ، وكل إجابة معها شرح يوضح ليش.
               </p>
 
-              {/* Strict 2-Category Exam Scope Selector (الفاينل / شامل vs الميد) */}
-              {courseQuiz.midtermCount > 0 && (
-                <div className="flex flex-col gap-2">
-                  <span className="text-[13px] opacity-80">نطاق الامتحان</span>
-                  <div className="flex flex-wrap gap-2">
-                    {([
-                      { id: "final_all" as const, label: "الفاينل / شامل", count: courseQuiz.allScopeCount },
-                      { id: "midterm" as const, label: "الميد فقط", count: courseQuiz.midtermCount },
-                    ]).map((sc) => {
-                      const isPicked = selectedQuizScope === sc.id;
-                      return (
-                        <button
-                          key={sc.id}
-                          type="button"
-                          aria-pressed={isPicked}
-                          onClick={() => setSelectedQuizScope(sc.id)}
-                          className={`h-10 px-3 rounded-[12px] text-[13px] font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                            isPicked
-                              ? "bg-hi text-ink font-bold shadow-xs"
-                              : "bg-btn-ink/15 text-btn-ink hover:bg-btn-ink/25"
-                          }`}
-                        >
-                          <span>{sc.label}</span>
-                          <span className="text-[11px] opacity-75 font-mono">({sc.count})</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+              {/* Strict 2-Category Exam Scope Selector (الفاينل / شامل vs الميد فقط) */}
+              <div className="flex flex-col gap-2">
+                <span className="text-[13px] opacity-80">نطاق الامتحان</span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={selectedQuizScope === "final_all"}
+                    onClick={() => setSelectedQuizScope("final_all")}
+                    className={`h-10 px-3 rounded-[12px] text-[13px] font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                      selectedQuizScope === "final_all"
+                        ? "bg-hi text-ink font-bold shadow-xs"
+                        : "bg-btn-ink/15 text-btn-ink hover:bg-btn-ink/25"
+                    }`}
+                  >
+                    <span>الفاينل / شامل</span>
+                    <span className="text-[11px] opacity-75 font-mono">({courseQuiz.allScopeCount})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={courseQuiz.midtermCount === 0}
+                    aria-pressed={selectedQuizScope === "midterm"}
+                    onClick={() => {
+                      if (courseQuiz.midtermCount > 0) setSelectedQuizScope("midterm");
+                    }}
+                    title={
+                      courseQuiz.midtermCount === 0
+                        ? "لم تُضف أسئلة موسومة كميد لهذه المادة بعد"
+                        : "الاختبار على مادة الميد فقط"
+                    }
+                    className={`h-10 px-3 rounded-[12px] text-[13px] font-semibold transition-all inline-flex items-center gap-1.5 ${
+                      courseQuiz.midtermCount === 0
+                        ? "bg-btn-ink/10 text-btn-ink/45 cursor-not-allowed"
+                        : selectedQuizScope === "midterm"
+                        ? "bg-hi text-ink font-bold shadow-xs cursor-pointer"
+                        : "bg-btn-ink/15 text-btn-ink hover:bg-btn-ink/25 cursor-pointer"
+                    }`}
+                  >
+                    <span>الميد فقط</span>
+                    <span className="text-[11px] opacity-75 font-mono">({courseQuiz.midtermCount})</span>
+                  </button>
                 </div>
-              )}
+              </div>
 
               {/* Question Count Selector */}
               <div className="flex flex-col gap-2">
@@ -1392,7 +1417,7 @@ export default function ResourceList({
               {/* Start Quiz Action */}
               <button
                 type="button"
-                onClick={handleStartSidebarQuiz}
+                onClick={() => handleStartGlobalQuiz(true)}
                 className="h-[52px] rounded-[16px] bg-hi text-ink font-heading text-lg font-bold hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer w-full flex items-center justify-center mt-1"
               >
                 ابدأ الكويز الشامل
@@ -1466,13 +1491,13 @@ export default function ResourceList({
 
       {/* Course-Global Quiz Modal (Portaled above sticky Header & Drawers) */}
       {isGlobalQuizOpen &&
-        courseQuiz &&
+        courseQuizFull &&
         typeof document !== "undefined" &&
         createPortal(
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={courseQuiz.quizData.sourceTitle || "اختبار شامل للمادة"}
+            aria-label={courseQuizFull.quizData.sourceTitle || "اختبار شامل للمادة"}
             dir="rtl"
             className="fixed inset-0 z-[75] flex items-center justify-center bg-ink/60 backdrop-blur-xs p-3 sm:p-6 animate-in fade-in duration-150"
             onClick={(e) => {
@@ -1481,14 +1506,19 @@ export default function ResourceList({
           >
             <div className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-[28px] shadow-2xl">
               <NativeQuiz
-                key={`global-${courseId || "course"}-${selectedQuizScope}-${globalQuizSessionKey}`}
-                quizData={courseQuiz.quizData}
-                sourceTitle={courseQuiz.quizData.sourceTitle}
+                key={`global-${courseId || "course"}-${selectedQuizScope}-${globalQuizAutoStart}-${globalQuizSessionKey}`}
+                quizData={courseQuizFull.quizData}
+                sourceTitle={
+                  selectedQuizScope === "midterm" && courseQuiz
+                    ? courseQuiz.quizData.sourceTitle
+                    : courseQuizFull.quizData.sourceTitle
+                }
                 scope="course"
                 courseExamMode={selectedQuizScope}
                 courseId={courseId}
                 resourceId={null}
-                autoStart={true}
+                openToConfig={!globalQuizAutoStart}
+                autoStart={globalQuizAutoStart}
                 initialCount={selectedQuizCount}
                 initialMode={selectedQuizDifficulty}
                 onClose={() => setIsGlobalQuizOpen(false)}
