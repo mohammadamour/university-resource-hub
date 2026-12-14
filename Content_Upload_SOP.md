@@ -227,8 +227,9 @@ Build a clean, eye-friendly **Warm Parchment** editorial design matching `molakh
 # PRINT & MOBILE RESPONSIVENESS CSS RULES
 - `@page { size: A4; margin: 14mm 14mm 16mm 14mm; }`
 - Force color fidelity in PDF export: `* { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }`
-- Prevent ugly page splits: `.question-card, .overview-box, .section-banner, .footer-banner, .answer-exp-card { break-inside: avoid; page-break-inside: avoid; }`
+- Prevent ugly page splits: `.question-card, .overview-box, .section-banner, .footer-banner, .answer-exp-card { break-inside: avoid; page-break-inside: avoid; }` (if a card contains a long code trace that exceeds half a page, allow it to flow cleanly rather than clip).
 - Keep headers attached to following content: `h2, h3, .chapter-heading { break-after: avoid; page-break-after: avoid; }`
+- Keep borders, `✓` badges, and correct-answer highlights clearly legible in grayscale / B&W printing even when browser background graphics are disabled (do not rely on color alone).
 - On `@media print`, set `body { background: #FFFFFF; }` (keeping `#FBF8F2` warm cream inside cards and subtle `#DDD5C4` borders for crisp ink-saving printing) and hide any screen-only helper bar (add a tiny top-right screen-only `"🖨️ طباعة / حفظ PDF"` button with `.no-print { display: none; }` under `@media print`).
 - On narrow screens (`@media (max-width: 640px)`), stack the options grid cleanly to 1 column with zero horizontal overflow.
 
