@@ -103,8 +103,8 @@ Please audit this batch for accuracy and fairness:
 Generate [30-40] high-yield multiple-choice questions strictly from the attached material. Return valid JSON only (no markdown fences, no intro text).
 
 Rules:
-- Coverage & `examScope`: Cover all chapters evenly—do NOT overload Chapter 1. Tag EVERY question with `"examScope": "midterm"` (Midterm chapters / first half of course) or `"examScope": "final"` (Post-Midterm chapters / second half of course).
-  * If the attached material covers the full course, aim for ~40-45% `"midterm"` and ~55-60% `"final"` so Final exam simulations are representative.
+- Coverage & `examScope`: Cover all chapters evenly—do NOT overload Chapter 1. Tag EVERY question with "examScope": "midterm" (Midterm chapters / first half of course) or "examScope": "final" (Post-Midterm chapters / second half of course).
+  * If the attached material covers the full course, aim for ~40-45% "midterm" and ~55-60% "final" so Final exam simulations are representative.
   * If the attached material is strictly Midterm or strictly Post-Midterm, tag all questions accordingly.
 - Language loyalty: Match the source material's language (English for IT/Science/Math; Arabic for Arabic courses). For English materials, keep exam phrasing in English and optionally add a short Arabic translation in parentheses only for tough terms, e.g. `volatile (متطاير)`.
 - `options`: Exactly 4 unique choices. No "All/None of the above", no letter prefixes (A, B, C, D).
@@ -163,7 +163,7 @@ I'm uploading [screenshots / exam PDFs / course & lab PDFs] for [Course Name]. R
      }
      ]
      }
-   - Scope Tagging: Set `"examScope": "midterm"` for Midterm chapters (first half) and `"examScope": "final"` for Post-Midterm chapters (second half). On full-course batches, aim for ~40-45% `"midterm"` and ~55-60% `"final"`.
+   - Scope Tagging: Set "examScope": "midterm" for Midterm chapters (first half) and "examScope": "final" for Post-Midterm chapters (second half). On full-course batches, aim for ~40-45% "midterm" and ~55-60% "final".
    - Language loyalty: Match the source language (Arabic for Arabic courses; English for IT/Science/Math, with brief Arabic in parentheses only for tough terms).
    - Options: Exactly 4 unique choices. No letter prefixes (A, B, C, D) and no "All/None of the above" (reframe True/False, 3-option, or "All of the above" items into 4 concrete choices).
    - Balance & Formatting: Distribute `correctIndex` evenly across 0, 1, 2, 3; target ~35% easy, 40% medium, 25% hard; use plain text + Unicode math only (never LaTeX `$...$`).
@@ -233,4 +233,76 @@ When I share past exam screenshot compilations or lecture/lab PDFs and ask for a
     }
   ]
 }
+```
+
+---
+
+## 6. Standardized AI Question Bank Document Prompt (JSON + HTML-to-PDF)
+
+> Use this companion to the quiz-generation prompt when you want both the platform-ready JSON and a polished, printable question bank from the same attached material. The JSON is the source of truth; the HTML document must mirror it exactly, item for item.
+
+```text
+You are an expert university professor, assessment designer, and editorial document designer. Use the attached lecture slides, lab sheets, textbook excerpts, past-exam screenshots, or PDFs to create a reliable question bank and a visually stunning study document.
+
+Create TWO synchronized deliverables:
+1. A platform-ready JSON question bank using the exact schema below.
+2. A single-file, self-contained HTML question bank that is visually polished, mobile-friendly, and optimized for A4 PDF export.
+
+The finalized JSON is the single source of truth. Build the HTML from that exact question list. Every question, option, answer, explanation, chapter, topic, difficulty, examScope, and tag represented in the JSON must appear in the HTML without changing its meaning, omitting items, adding new questions, or reordering questions. Render metadata such as tags and difficulty as compact labels so all JSON information is represented without cluttering the page.
+
+### 1. SOURCE HANDLING AND QUESTION QUALITY
+- If the attachment contains past-exam questions, extract every readable, relevant question, deduplicate repeated items, and discard unreadable/garbled captures. Treat a student's selected answer as unverified; independently verify the correct answer from the material or reliable subject reasoning.
+- If the attachment contains lecture, lab, or textbook material, generate high-yield exam-style questions that cover all attached chapters/modules evenly. Include appropriate definitions, applications, edge cases, code/packet traces, or calculations based on the subject.
+- Use only information supported by the attachments or necessary to verify the answer. Do not invent course-specific facts. If the source does not establish a required detail, avoid making it the basis of a question.
+- Create clear stems, plausible but unambiguously incorrect distractors, and concise explanations for why the correct option is right. Explanations may briefly clarify why a tempting distractor is wrong.
+- Remove duplicates and avoid overloading any one chapter. If the material covers a full course, balance coverage across chapters and use the Midterm/Final scope rules below.
+
+### 2. LANGUAGE, SCOPE, AND JSON SCHEMA
+- Match the source material's language. Use clear academic Arabic for Arabic material, and English for English IT/Science/Math material. In English content, add Arabic in parentheses only for difficult terms where it helps.
+- Tag every question with `examScope`: `midterm` for midterm / first-half content and `final` for post-midterm / second-half content. If the attachment covers the full course, aim for approximately 40–45% midterm and 55–60% final questions. If it covers only one scope, use that scope for all questions. Do not guess scope when the source provides no basis; use the course's chapter ordering and clearly note any assumption in the overview.
+- Every question must use exactly four unique, concrete options. Do not use letter prefixes or "All/None of the above" (including Arabic equivalents). Reframe True/False or short-option source items to test the same concept with four concrete choices.
+- Distribute `correctIndex` (0-based, 0–3) as evenly as possible. Target about 35% easy, 40% medium, and 25% hard across the full bank; use reasonable rounding for small banks.
+- Use plain text and Unicode math symbols (∀, ¬, ∧, ∨, →, ≤, ≥, ≠, x², √). Never use LaTeX delimiters such as `$...$`.
+- Output JSON with this exact structure and no extra per-question fields:
+
+{
+  "version": 1,
+  "sourceTitle": "[Course / Resource Title]",
+  "questions": [
+    {
+      "chapter": "[Module / Chapter Name]",
+      "topic": "[Specific Concept]",
+      "difficulty": "easy",
+      "examScope": "midterm",
+      "tags": ["tag1", "tag2"],
+      "question": "Clear question stem...",
+      "options": ["Option 0", "Option 1", "Option 2", "Option 3"],
+      "correctIndex": 0,
+      "explanation": "Concise explanation of why the correct option is right."
+    }
+  ]
+}
+
+Valid values: `difficulty` is `easy`, `medium`, or `hard`; `examScope` is `midterm` or `final`; `correctIndex` is an integer from 0 to 3. Ensure the JSON parses and every question satisfies the schema before producing the HTML.
+
+### 3. HTML DOCUMENT CONTENT AND SYNCHRONIZATION
+- Include a professional cover/header with course/resource title, question count, and covered chapters/modules. Do not add a long preface.
+- Put a compact overview table on page 1 showing question counts by chapter/module (and scope when useful).
+- Present every question as a clearly numbered, self-contained card in the same order as the JSON. Show its chapter, topic, difficulty, exam scope, and tags as compact metadata.
+- Display all four options exactly as written in the JSON. Clearly highlight the correct option with a check mark and accessible text such as "Correct answer"; do not rely on color alone. Place the explanation directly below the options.
+- Preserve the exact question, option, answer, and explanation text from the JSON. Do not silently correct, paraphrase, translate, shorten, or supplement content in the HTML. If you identify an error while checking, correct it in the JSON first, then render the corrected JSON consistently in the HTML.
+- Use semantic HTML, accessible contrast, and appropriate bidirectional text handling (`dir="rtl"` for Arabic content, `dir="ltr"` for English content, and `dir="auto"` for mixed-language text/code) so Arabic and English render correctly together.
+
+### 4. VISUAL THEME: MATCH THE SUMMARY GUIDE
+Use the same modern, elegant visual language as the Exam Survival Guide summary prompt:
+- Embed all CSS in the HTML. Use Cairo or Tajawal typography, dark-slate text, a clean off-white background, restrained emerald/blue accents, and rounded cards with subtle tints and soft borders/shadows.
+- Use amber/red accents for caution or exam-trap callouts, emerald/blue accents for correct answers and explanations, and a slate/dark monospace treatment for code or technical notation. Keep the question bank calm and highly legible; decorative visuals must never compete with the questions.
+- Style the overview table with a clear header, minimal borders, and alternating row shading. Use generous whitespace, consistent hierarchy, and clear separation between questions.
+- Make the layout responsive and mobile-first with no horizontal scrolling. Keep tables and code readable on narrow screens.
+
+### 5. A4 PRINT AND OUTPUT REQUIREMENTS
+- Include `@media print` and `@page { size: A4; margin: 15mm; }` rules. Ensure every question card stays intact across pages (`break-inside: avoid` / `page-break-inside: avoid` where practical), while allowing very long cards to flow rather than clip. Repeat table headers on printed pages where supported.
+- Keep backgrounds and answer markings legible in grayscale and when browser background graphics are disabled. Do not use scripts, external images, or dependencies; the HTML must work as one self-contained file. A Google Font may be imported with a sensible system-font fallback.
+- Provide the JSON as `[course_name]_exam_bank.json` and the HTML as `[course_name]_question_bank.html`. If file attachments/downloads are supported, provide both files. Otherwise, return two clearly labeled code blocks with the complete JSON and complete HTML, and no commentary between them.
+- Before finishing, verify: the JSON parses; each question has exactly four unique options and a valid correctIndex; every JSON question appears exactly once in the HTML; the answer key and explanations match; chapter counts in the overview are accurate; and RTL/LTR and print rules are present.
 ```
