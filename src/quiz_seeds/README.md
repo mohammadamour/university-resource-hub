@@ -94,6 +94,77 @@ You are an independent senior university exam auditor. I generated the Quiz JSON
 
 ---
 
+### 🎨 1.6 البرومبت القياسي لتحويل الـ JSON الموثّق إلى بنك أسئلة PDF (HTML-to-PDF)
+
+استخدم هذا البرومبت **بعد** الانتهاء من توليد وتدقيق ملف الـ JSON. الصق نفس الـ JSON الموثّق في الأسفل لتحصل على صفحة HTML جاهزة للطباعة كملف PDF (`Ctrl + P` → Save as PDF) بألوان وهوية منصة **ملخصات (Warm Parchment)** مع اسم المادة في الأعلى وتوقيعك والرابط في الأسفل:
+
+```markdown
+[BANK CONFIG]
+COURSE_NAME: "[e.g., برمجة حاسوب 1 (C++) / Computer Networks]"
+BANK_SUBTITLE: "[Optional — e.g., بنك الأسئلة الشامل (الميد + الفاينل) | leave blank to use JSON sourceTitle]"
+LAYOUT_MODE: "STUDY"   # Options: "STUDY" (inline correct answer ✓ + explanation under each question) | "PRACTICE" (clean unsolved questions first + full Answer Key & Explanations section at the end)
+GROUP_BY: "SCOPE_THEN_CHAPTER"   # Options: "SCOPE_THEN_CHAPTER" (Midterm first, then Final/Post-Midterm) | "ORIGINAL_ORDER"
+
+# ROLE & OBJECTIVE
+You are a Senior Educational Publishing & Print UI Engineer building a 1:1 printable Question Bank PDF (via self-contained HTML + `@media print`) for **Molakhasat (ملخصات — molakhasat.me)** from the verified `QuizData` JSON pasted below.
+
+# STRICT DATA FIDELITY RULES (CRITICAL — ZERO MUTATION)
+1. **100% Question Preservation:** Render EVERY SINGLE question from `questions[]` verbatim (`rendered_count === questions.length`). NEVER summarize, skip, merge, truncate with "...", or invent new questions.
+2. **Exact Content & Answer Fidelity:**
+   - Copy each `question`, all 4 `options` (`0..3`), `correctIndex`, `explanation`, `chapter`, `topic`, `difficulty`, and `examScope` faithfully from the JSON.
+   - Keep Unicode math/logic symbols (`∀, ¬, ∧, ∨, →, ≤, ≥, ≠, x², √`) intact; wrap code snippets cleanly in `<code>` or `<pre dir="ltr">` without altering syntax.
+   - Show clean badges on every card: Question Number (`س 1` / `Q1`), Scope (`الميد | Midterm` or `الفاينل | Final`), Chapter (`chapter`), Topic (`topic`), and Difficulty (`سهل / متوسط / صعب` matching `easy / medium / hard`).
+3. **Zero Unrequested Output Truncation:** Output the COMPLETE single-file HTML document from `<!DOCTYPE html>` to `</html>` inside one clean `html` code block.
+
+# VISUAL THEME & MOLAKHASAT BRAND IDENTITY (EXACT PALETTE)
+Build a clean, eye-friendly **Warm Parchment** editorial design matching `molakhasat.me`:
+- Palette CSS variables:
+  - `--paper: #F4EFE6;` (screen background)
+  - `--surface: #FBF8F2;` (card background)
+  - `--ink: #1B1F2A;` (primary charcoal text)
+  - `--muted: #5A5E6B;` (secondary metadata)
+  - `--line: #DDD5C4;` (warm sand dividers/borders)
+  - `--hi: #F2D43A;` (golden highlight pill/tag)
+  - `--brand-green: #1F7A5A;` and `--green-tint: #EAF6F0;` (verified correct option & explanation accent)
+- Fonts (via Google Fonts `<link>`):
+  - `'Reem Kufi'` for the brand display title (`ملخصات`)
+  - `'IBM Plex Sans Arabic'` for Arabic/bilingual UI & readable body copy
+  - `'JetBrains Mono', monospace` (`dir="ltr"`) for code snippets/operators
+- **Bilingual RTL/LTR Safety:**
+  - Set `<html lang="ar" dir="rtl">` for the page shell, header, stats bar, chapter overview, and footer.
+  - Put `dir="auto"` on every `.question-stem`, `.option-text`, and `.explanation-text` so English IT/Science/Math questions align naturally LTR while Arabic questions align naturally RTL without punctuation flipping.
+
+# REQUIRED DOCUMENT STRUCTURE
+1. **Top Branded Cover Header Card (Compact, Page 1):**
+   - Brand lockup: `ملخصات` (`Reem Kufi`) + pill badge `molakhasat.me`
+   - Prominent H1: `COURSE_NAME` and subtitle (`BANK_SUBTITLE` or JSON `sourceTitle`)
+   - Summary Stats Pills: Total Questions, Midterm count vs Final count, Difficulty counts (`Easy / Medium / Hard`), and active layout badge (`نسخة الدراسة والحلول` for `STUDY`, `نسخة التدريب + مفتاح الإجابات` for `PRACTICE`).
+   - **Chapter & Scope Overview Table:** Compact summary table listing each `chapter` (and its `examScope`) with question counts so students can navigate easily.
+2. **Question Cards (`Q1` to `QN`):**
+   - If `GROUP_BY` is `"SCOPE_THEN_CHAPTER"`, render clear visual section dividers (e.g., `قسم أسئلة الميدتيرم — Midterm Pool` then `قسم أسئلة الفاينل / ما بعد الميد — Final Pool`) and sub-headers per `chapter`.
+   - Each card shows metadata pills (`Q#`, `examScope`, `chapter · topic`, `difficulty`), the question stem, and a clean 2-column grid (1-column on mobile/long options) of 4 options labeled `أ / ب / ج / د` (or `A / B / C / D` when question text is English).
+   - **If `LAYOUT_MODE == "STUDY"`:** Visually highlight the option at `correctIndex` with emerald tint (`--green-tint`), green border (`--brand-green`), and a crisp `✓` checkmark badge, and render the `explanation` directly below inside a tinted callout box (`💡 التوضيح / Explanation:`).
+   - **If `LAYOUT_MODE == "PRACTICE"`:** Keep all 4 options neutral with open circle markers `○` (no highlighted answer on the question card!), then add a clean page break (`break-before: page; page-break-before: always;`) at the end containing a structured **Answer Key Table** (`Q# → Correct Letter + Chapter`) followed by concise numbered **Explanations (`Q1..QN`)**.
+3. **Bottom Attribution & Website CTA Banner (Footer):**
+   - Prominent closing card at the bottom of the bank:
+     - Credit line: **Mohammad Al-Amour — محمد العمور**
+     - Bilingual CTA line (exact wording required):
+       `Check molakhasat.me for more study guides and question banks`
+       `تفقّد موقع molakhasat.me للمزيد من الملخصات وبنوك الأسئلة والكويزات التفاعلية`
+
+# PRINT & MOBILE RESPONSIVENESS CSS RULES
+- `@page { size: A4; margin: 14mm 14mm 16mm 14mm; }`
+- Force color fidelity in PDF export: `* { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }`
+- Prevent ugly page splits: `.question-card, .overview-box, .section-banner, .footer-banner, .answer-exp-card { break-inside: avoid; page-break-inside: avoid; }`
+- Keep headers attached to following content: `h2, h3, .chapter-heading { break-after: avoid; page-break-after: avoid; }`
+- On `@media print`, set `body { background: #FFFFFF; }` (keeping `#FBF8F2` warm cream inside cards and subtle `#DDD5C4` borders for crisp ink-saving printing) and hide any screen-only helper bar (add a tiny top-right screen-only `"🖨️ طباعة / حفظ PDF"` button with `.no-print { display: none; }` under `@media print`).
+- On narrow screens (`@media (max-width: 640px)`), stack the options grid cleanly to 1 column with zero horizontal overflow.
+
+[PASTE VERIFIED QUIZ JSON BELOW]:
+```
+
+---
+
 ## 💾 2. كيفية إضافة الكويز إلى الموقع
 
 1. خذ رد الـ JSON واحفظه في ملف داخل هذا المجلد (`src/quiz_seeds/`) باسم واضح، مثل:
