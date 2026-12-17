@@ -11,8 +11,8 @@ import {
   CONTACT_PHONE_LOCAL,
 } from "@/lib/constants";
 
-// Static legal & privacy page cached for 1 hour at the edge
-export const revalidate = 3600;
+// Static legal & privacy page cached for 24 hours at the edge
+export const revalidate = 86400;
 
 export const metadata: Metadata = {
   title: "الشروط والخصوصية",

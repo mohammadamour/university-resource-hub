@@ -102,6 +102,7 @@ export default function Card({
       {/* ── Card Body ────────────────────────────────────────────────────────── */}
       <Link
         href={href}
+        prefetch={false}
         className="flex flex-1 flex-col gap-2 sm:gap-3 p-3 sm:p-4 pb-0 sm:pb-0 rounded-b-[22px]"
       >
         {/* Course code (subtle mono label) */}
@@ -157,6 +158,7 @@ export default function Card({
       */}
       <Link
         href={href}
+        prefetch={false}
         aria-hidden="true"
         tabIndex={-1}
         className="hidden sm:flex items-center justify-between px-4 py-3 mt-1 border-t border-dashed border-line text-[13.5px] font-semibold text-ink/80 hover:text-ink transition-colors"

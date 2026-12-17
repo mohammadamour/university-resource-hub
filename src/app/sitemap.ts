@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 import { createPublicClient } from "@/lib/supabase/server";
 import { SITE_URL } from "@/lib/constants";
 
-// Refresh sitemap every 1 hour at the edge so newly added/populated courses appear automatically
-export const revalidate = 3600;
+// Refresh sitemap every 24 hours at the edge (newly edited courses also appear via on-demand revalidation)
+export const revalidate = 86400;
 
 const GUIDE_SLUGS = [
   "getting-started",

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { extractCourseSlug, revalidateCourseAndHome } from "@/lib/cache-revalidation";
 import dns from "node:dns";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sanitizeTextForPostgres } from "@/lib/utils";
@@ -39,7 +39,7 @@ export async function POST(
   // 1. Fetch resource record
   const { data: resource, error: fetchError } = await supabase
     .from("resources")
-    .select("id, title, storage_url, source_text, course_id, type, quiz_data, status")
+    .select("id, title, storage_url, source_text, course_id, type, quiz_data, status, course:courses(slug)")
     .eq("id", id)
     .single();
 
@@ -179,8 +179,7 @@ export async function POST(
     }
 
     try {
-      revalidatePath("/");
-      revalidatePath("/courses/[slug]", "page");
+      revalidateCourseAndHome(extractCourseSlug(resource.course));
     } catch {}
 
     return NextResponse.json({
@@ -224,6 +223,12 @@ export async function DELETE(
 
   const supabase = createAdminClient();
 
+  const { data: existingResource } = await supabase
+    .from("resources")
+    .select("course:courses(slug)")
+    .eq("id", id)
+    .maybeSingle();
+
   const { error } = await supabase
     .from("resources")
     .update({ quiz_data: null })
@@ -237,8 +242,7 @@ export async function DELETE(
   }
 
   try {
-    revalidatePath("/");
-    revalidatePath("/courses/[slug]", "page");
+    revalidateCourseAndHome(extractCourseSlug(existingResource?.course));
   } catch {}
 
   return NextResponse.json({

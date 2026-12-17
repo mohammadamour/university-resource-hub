@@ -11,8 +11,8 @@ import { getCourseHueStyles } from "@/lib/design-hues";
 import type { CourseWithResources, Resource } from "@/types/database";
 import type { Metadata } from "next";
 
-// ISR: Cache course pages at the edge for 1 hour (3600s). On-demand revalidation purges this instantly on uploads/edits.
-export const revalidate = 3600;
+// ISR: Cache course pages at the edge for 24 hours (86400s). On-demand revalidation purges this instantly on uploads/edits.
+export const revalidate = 86400;
 
 /**
  * Pre-renders all course pages at build time into static edge-cacheable HTML/RSC.
@@ -52,7 +52,29 @@ async function getCourse(slug: string): Promise<CourseWithResources | null> {
     .select(
       `
       *,
-      resources (*),
+      resources (
+        id,
+        course_id,
+        title,
+        type,
+        storage_url,
+        file_size_bytes,
+        uploaded_by,
+        created_at,
+        status,
+        quiz_data,
+        is_admin_uploaded,
+        page_count,
+        target_exam,
+        academic_year,
+        professor_name,
+        author_name,
+        description,
+        is_featured,
+        display_order,
+        external_platform,
+        thumbnail_url
+      ),
       department:departments (*)
     `
     )

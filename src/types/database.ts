@@ -150,6 +150,31 @@ export interface DepartmentWithCourses extends Department {
   courses: CourseWithResources[];
 }
 
+export interface HomepageCourseSummary {
+  id: string;
+  department_id: string;
+  course_code: string | null;
+  title: string;
+  slug: string;
+  description: string | null;
+  display_order: number;
+  activeCount: number;
+  studyCount: number;
+  quizCount: number;
+  totalQuestions: number;
+  totalViews: number;
+}
+
+export interface HomepageDepartmentSummary {
+  id: string;
+  university_id: string;
+  name: string;
+  slug: string;
+  display_order: number;
+  created_at: string;
+  courses: HomepageCourseSummary[];
+}
+
 // ─── Quiz Attempt & Diagnostics Tracking Types ──────────────────────────────
 
 export type QuizDifficulty = "easy" | "medium" | "hard";

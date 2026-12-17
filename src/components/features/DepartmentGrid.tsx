@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import type {
-  DepartmentWithCourses,
-  CourseWithResources,
+  HomepageDepartmentSummary,
+  HomepageCourseSummary,
 } from "@/types/database";
 import Card, { CardBadge } from "@/components/ui/Card";
 import {
@@ -13,37 +12,25 @@ import {
   syncSavedCourseMeta,
 } from "@/lib/bookmarks";
 import { track } from "@/lib/analytics";
+import { matchesCourseSearch } from "@/lib/course-search";
 
-function buildCourseBadges(course: CourseWithResources): CardBadge[] {
-  const activeResources = (course.resources || []).filter(
-    (r) => (r.status || "active") === "active"
-  );
-  const studyCount = activeResources.filter((r) => r.type !== "quiz").length;
-  const quizResources = activeResources.filter(
-    (r) => r.quiz_data && r.quiz_data.questions && r.quiz_data.questions.length > 0
-  );
-  const quizCount = quizResources.length;
-  const totalQuestions = quizResources.reduce(
-    (sum, r) => sum + (r.quiz_data?.questions?.length || 0),
-    0
-  );
-
+function buildCourseBadges(course: HomepageCourseSummary): CardBadge[] {
   const badges: CardBadge[] = [];
-  if (studyCount > 0) {
+  if (course.studyCount > 0) {
     badges.push({
-      text: `${studyCount} ${studyCount === 1 || studyCount >= 11 ? "ملف" : "ملفات"}`,
+      text: `${course.studyCount} ${course.studyCount === 1 || course.studyCount >= 11 ? "ملف" : "ملفات"}`,
       variant: "accent",
       icon: "📄",
     });
   }
-  if (quizCount > 0) {
+  if (course.quizCount > 0) {
     badges.push({
-      text: `${quizCount} كويز • ${totalQuestions} س`,
+      text: `${course.quizCount} كويز • ${course.totalQuestions} س`,
       variant: "emerald",
       icon: "✨",
     });
   }
-  if (studyCount === 0 && quizCount === 0) {
+  if (course.studyCount === 0 && course.quizCount === 0) {
     badges.push({
       text: "قيد الإعداد ⏳",
       variant: "muted",
@@ -53,46 +40,22 @@ function buildCourseBadges(course: CourseWithResources): CardBadge[] {
 }
 
 interface DepartmentGridProps {
-  departments: DepartmentWithCourses[];
+  departments: HomepageDepartmentSummary[];
 }
 
-/**
- * Checks whether the slug corresponds to the IT department.
- * Uses exact match or prefix to avoid false positives like "university-requirements".
- */
 function isItDepartment(slug: string): boolean {
   return slug === "it" || slug === "it-department" || slug.startsWith("it-");
 }
 
-/**
- * Checks whether the slug corresponds to University Requirements.
- */
 function isRequirementsDepartment(slug: string): boolean {
   return slug === "university-requirements" || slug.includes("requirement");
 }
 
-/**
- * Checks whether the slug corresponds to University Electives / Other.
- */
 function isElectivesDepartment(slug: string): boolean {
   return slug === "university-electives" || slug.includes("elective") || slug === "other";
 }
 
-/**
- * Returns an appropriate emoji icon based on department slug.
- */
-function getDepartmentIcon(slug: string): string {
-  if (isItDepartment(slug)) return "💻";
-  if (isRequirementsDepartment(slug)) return "🏛️";
-  if (isElectivesDepartment(slug)) return "🌟";
-  if (slug === "placement-exams") return "📝";
-  return "📚";
-}
-
-/**
- * Returns a concise Arabic label for segment switcher buttons.
- */
-function getDepartmentShortLabel(dept: DepartmentWithCourses): string {
+function getDepartmentShortLabel(dept: { slug: string; name: string }): string {
   if (isItDepartment(dept.slug)) return "مواد IT";
   if (isRequirementsDepartment(dept.slug)) return "إجباري جامعة";
   if (isElectivesDepartment(dept.slug)) return "اختياري جامعة / أخرى";
@@ -101,19 +64,34 @@ function getDepartmentShortLabel(dept: DepartmentWithCourses): string {
 }
 
 /**
- * Sorts courses within a department:
- * Courses with active resources/quizzes surface first, sorted alphabetically in Arabic.
+ * Smart course ordering:
+ * 1. Populated courses before empty ones.
+ * 2. Popularity (`totalViews` DESC) when counter data is available.
+ * 3. Curated academic level (`display_order > 0` ASC, so freshman staples surface first).
+ * 4. Content richness (`activeCount + quizCount` DESC).
+ * 5. Arabic alphabetical tie-breaker.
  */
-function sortCourses(courses: CourseWithResources[]) {
+function sortCourses(courses: HomepageCourseSummary[]): HomepageCourseSummary[] {
   return [...(courses || [])].sort((a, b) => {
-    const aActive = (a.resources || []).filter(
-      (r) => (r.status || "active") === "active"
-    ).length;
-    const bActive = (b.resources || []).filter(
-      (r) => (r.status || "active") === "active"
-    ).length;
-    if (aActive > 0 && bActive === 0) return -1;
-    if (aActive === 0 && bActive > 0) return 1;
+    if (a.activeCount > 0 && b.activeCount === 0) return -1;
+    if (a.activeCount === 0 && b.activeCount > 0) return 1;
+
+    if (a.totalViews !== b.totalViews) {
+      return b.totalViews - a.totalViews;
+    }
+
+    const aOrder = a.display_order > 0 ? a.display_order : Number.MAX_SAFE_INTEGER;
+    const bOrder = b.display_order > 0 ? b.display_order : Number.MAX_SAFE_INTEGER;
+    if (aOrder !== bOrder) {
+      return aOrder - bOrder;
+    }
+
+    const aRichness = a.activeCount + a.quizCount;
+    const bRichness = b.activeCount + b.quizCount;
+    if (aRichness !== bRichness) {
+      return bRichness - aRichness;
+    }
+
     return a.title.localeCompare(b.title, "ar");
   });
 }
@@ -122,31 +100,22 @@ function sortCourses(courses: CourseWithResources[]) {
  * DepartmentGrid Component
  *
  * Features:
- * 1. Default unfiltered state: shows all departments when first opening the site.
- * 2. Toggleable segment buttons: click to filter, click again to remove filter.
- * 3. Accurate labels: "مواد IT" (💻) and "إجباري جامعة" (🏛️).
- * 4. Course quick-jump selector: grouped by department when unfiltered, single department when filtered.
+ * 1. Pinned "📌 موادي" section surfaced at top of homepage when the student has saved courses.
+ * 2. Toggleable department filter pills.
+ * 3. Instant bilingual (Arabic + English + code) search bar (`>= 16px` to prevent iOS zoom).
+ * 4. Smart popularity + freshman-first course ordering.
  * 5. High-density 2-column mobile course grid.
  */
 export default function DepartmentGrid({ departments }: DepartmentGridProps) {
-  const router = useRouter();
-
-  // Placement exams feature flag
   const SHOW_PLACEMENT_EXAMS =
     process.env.NEXT_PUBLIC_SHOW_PLACEMENT_EXAMS === "true";
 
-  // Filter visible departments according to business rules:
-  // Only display courses that have at least one active resource so the homepage looks bustling and populated.
-  // Empty courses remain hidden until at least one resource is uploaded to them.
+  // Only show courses with at least one active resource so the catalog stays populated
   const visibleDepartments = useMemo(() => {
     return departments
       .map((dept) => ({
         ...dept,
-        courses: (dept.courses || []).filter((course) =>
-          (course.resources || []).some(
-            (r) => (r.status || "active") === "active"
-          )
-        ),
+        courses: (dept.courses || []).filter((course) => course.activeCount > 0),
       }))
       .filter(
         (dept) =>
@@ -156,9 +125,6 @@ export default function DepartmentGrid({ departments }: DepartmentGridProps) {
       );
   }, [departments, SHOW_PLACEMENT_EXAMS]);
 
-  // Reactive localStorage bookmarks (SSR-safe via useSyncExternalStore).
-  // Only the slug set is needed here — savedResources and savedCourses lists
-  // are rendered in BookmarkDrawer (Header), not on the homepage.
   const { courses: savedCourseSlugs } = useBookmarks();
 
   const savedCourseSlugSet = useMemo(
@@ -179,28 +145,101 @@ export default function DepartmentGrid({ departments }: DepartmentGridProps) {
     syncSavedCourseMeta(flatCatalog);
   }, [savedCourseSlugs, visibleDepartments]);
 
-  // Initially null: no filter applied on first visit
   const [activeDeptId, setActiveDeptId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>("");
 
-  // Active department object if a filter is active
+  const trimmedQuery = searchQuery.trim();
+  const hasSearchQuery = trimmedQuery.length > 0;
+
   const activeDept = useMemo(() => {
     if (!activeDeptId) return null;
     return visibleDepartments.find((d) => d.id === activeDeptId) || null;
   }, [visibleDepartments, activeDeptId]);
 
-  // Departments to render: either the single active department or all departments
   const departmentsToRender = useMemo(() => {
-    if (activeDept) return [activeDept];
-    return visibleDepartments;
-  }, [activeDept, visibleDepartments]);
+    const base = activeDept ? [activeDept] : visibleDepartments;
+    if (!hasSearchQuery) return base;
 
-  // Total count of courses across all visible departments
+    return base
+      .map((dept) => ({
+        ...dept,
+        courses: dept.courses.filter((course) =>
+          matchesCourseSearch(course, trimmedQuery)
+        ),
+      }))
+      .filter((dept) => dept.courses.length > 0);
+  }, [activeDept, visibleDepartments, hasSearchQuery, trimmedQuery]);
+
+  // Resolve pinned courses in pin-order (most recently pinned first) for "📌 موادي"
+  const pinnedCourses = useMemo(() => {
+    if (savedCourseSlugs.length === 0) return [];
+    const bySlug = new Map<
+      string,
+      { course: HomepageCourseSummary; deptLabel: string }
+    >();
+    for (const dept of visibleDepartments) {
+      const label = getDepartmentShortLabel(dept);
+      for (const course of dept.courses) {
+        if (!bySlug.has(course.slug)) {
+          bySlug.set(course.slug, { course, deptLabel: label });
+        }
+      }
+    }
+
+    const ordered: Array<{ course: HomepageCourseSummary; deptLabel: string }> =
+      [];
+    for (const slug of savedCourseSlugs) {
+      const match = bySlug.get(slug);
+      if (match) ordered.push(match);
+    }
+    return ordered;
+  }, [savedCourseSlugs, visibleDepartments]);
+
   const totalCoursesCount = useMemo(() => {
     return visibleDepartments.reduce(
       (sum, dept) => sum + (dept.courses?.length || 0),
       0
     );
   }, [visibleDepartments]);
+
+  const totalMatchingCourses = useMemo(() => {
+    return departmentsToRender.reduce(
+      (sum, dept) => sum + (dept.courses?.length || 0),
+      0
+    );
+  }, [departmentsToRender]);
+
+  const renderCourseCard = (
+    course: HomepageCourseSummary,
+    deptLabel: string,
+    source: "homepage_card" | "pinned_section"
+  ) => (
+    <Card
+      key={`${source}-${course.id}`}
+      href={`/courses/${course.slug}`}
+      slug={course.slug}
+      title={course.title}
+      courseCode={course.course_code}
+      departmentLabel={deptLabel}
+      badges={buildCourseBadges(course)}
+      isPinned={savedCourseSlugSet.has(course.slug)}
+      onTogglePin={() => {
+        const nowPinned = toggleSavedCourse(course.slug, {
+          title: course.title,
+          courseCode: course.course_code,
+        });
+        track({
+          eventType: nowPinned ? "course_pin" : "course_unpin",
+          courseId: course.id,
+          courseSlug: course.slug,
+          metadata: {
+            source,
+            course_title: course.title,
+          },
+        });
+      }}
+    />
+  );
 
   if (visibleDepartments.length === 0) {
     return (
@@ -214,7 +253,7 @@ export default function DepartmentGrid({ departments }: DepartmentGridProps) {
 
   return (
     <div className="space-y-6 sm:space-y-10">
-      {/* ─── 1. Filter Tab Pills ─────────────────────────────────────────────── */}
+      {/* ─── 1. Filter Tab Pills + Instant Bilingual Search ────────────────────── */}
       <div className="flex flex-col gap-3.5">
         <div
           role="tablist"
@@ -266,159 +305,175 @@ export default function DepartmentGrid({ departments }: DepartmentGridProps) {
           })}
         </div>
 
-        {/* ─── 2. Direct Course Selector Dropdown ─────────────────────────────── */}
+        {/* Instant Bilingual Search Input (>= 16px text-base prevents iOS auto-zoom) */}
         {totalCoursesCount > 0 && (
           <div className="w-full max-w-md">
-            <label htmlFor="course-quick-select" className="sr-only">
-              اختر مادة للانتقال السريع
+            <label htmlFor="course-bilingual-search" className="sr-only">
+              ابحث عن مادة بالعربي أو الإنجليزي
             </label>
             <div className="relative">
-              <select
-                id="course-quick-select"
-                value=""
-                onChange={(e) => {
-                  const targetUrl = e.target.value;
-                  if (targetUrl) {
-                    const courseSlug = targetUrl.replace(/^\/courses\//, "");
-                    track({
-                      eventType: "quick_select_course",
-                      courseSlug,
-                      metadata: { source: "homepage_dropdown" },
-                    });
-                    router.push(targetUrl);
-                  }
-                }}
-                className="w-full appearance-none rounded-[14px] border border-line bg-surface px-4 py-2.5 pe-9 ps-9 text-sm font-medium text-ink shadow-xs transition-all hover:border-ink/40 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/10 cursor-pointer"
-              >
-                <option value="" disabled>
-                  {activeDept
-                    ? `اختر مادة من ${getDepartmentShortLabel(activeDept)} (${activeDept.courses.length} مادة)...`
-                    : `اختر مادة للانتقال المباشر (${totalCoursesCount} مادة)...`}
-                </option>
-                {activeDept ? (
-                  sortCourses(activeDept.courses).map((course) => (
-                    <option key={course.id} value={`/courses/${course.slug}`}>
-                      {course.title}{" "}
-                      {course.course_code ? `(${course.course_code})` : ""}
-                    </option>
-                  ))
-                ) : (
-                  visibleDepartments.map((dept) => (
-                    <optgroup key={dept.id} label={dept.name}>
-                      {sortCourses(dept.courses).map((course) => (
-                        <option key={course.id} value={`/courses/${course.slug}`}>
-                          {course.title}{" "}
-                          {course.course_code ? `(${course.course_code})` : ""}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))
-                )}
-              </select>
-
-              {/* Leading search icon (inline-end in RTL = right) */}
-              <div className="pointer-events-none absolute inset-y-0 end-0 flex items-center pe-3 text-muted">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                  <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+              <div className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3.5 text-muted">
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
                 </svg>
               </div>
-
-              {/* Trailing chevron (inline-start in RTL = left) */}
-              <div className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3 text-muted">
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
+              <input
+                id="course-bilingual-search"
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  activeDept
+                    ? `ابحث في ${getDepartmentShortLabel(activeDept)} (عربي أو English)...`
+                    : `ابحث عن مادة (${totalCoursesCount} مادة · مثال: برمجة، oop، calc)...`
+                }
+                className="w-full rounded-[14px] border border-line bg-surface py-2.5 ps-10 pe-10 text-base font-medium text-ink placeholder:text-muted/75 shadow-xs transition-all hover:border-ink/40 focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/10"
+              />
+              {hasSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="مسح البحث"
+                  className="absolute inset-y-0 end-0 flex items-center pe-3 text-xs font-bold text-muted hover:text-ink cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
             </div>
+            {hasSearchQuery && (
+              <p className="mt-1.5 text-xs text-muted">
+                {totalMatchingCourses > 0
+                  ? `${totalMatchingCourses} ${totalMatchingCourses === 1 || totalMatchingCourses >= 11 ? "مادة مطابقة" : "مواد مطابقة"}`
+                  : "لا توجد مواد مطابقة لبحثك"}
+              </p>
+            )}
           </div>
         )}
       </div>
 
+      {/* ─── 2. Pinned "My Courses" Section (Zero-login localStorage) ───────────── */}
+      {pinnedCourses.length > 0 && !activeDept && !hasSearchQuery && (
+        <section
+          aria-label="موادي المثبتة"
+          className="space-y-4 rounded-[24px] border border-hi/60 bg-hi/10 p-4 sm:p-5"
+        >
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <h2 className="font-heading text-[22px] sm:text-[26px] font-bold text-ink leading-tight flex items-center gap-2">
+                <span>📌</span>
+                <span>موادي</span>
+                <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-hi px-2 font-mono text-xs font-bold text-ink">
+                  {pinnedCourses.length}
+                </span>
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-muted">
+                موادك المثبتة على هذا الجهاز للوصول السريع.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3">
+            {pinnedCourses.map(({ course, deptLabel }) =>
+              renderCourseCard(course, deptLabel, "pinned_section")
+            )}
+          </div>
+        </section>
+      )}
+
       {/* ─── 3. Department Sections ───────────────────────────────────────────── */}
       <div className="space-y-10">
-        {departmentsToRender.map((dept) => {
-          const sorted = sortCourses(dept.courses);
-          const deptLabel = getDepartmentShortLabel(dept);
+        {departmentsToRender.length === 0 && hasSearchQuery ? (
+          <div className="rounded-[22px] border border-dashed border-line bg-surface p-8 text-center space-y-3">
+            <p className="font-heading text-lg font-bold text-ink">
+              لم نجد مادة باسم &ldquo;{trimmedQuery}&rdquo;
+            </p>
+            <p className="text-xs sm:text-sm text-muted">
+              جرّب البحث بكلمة أبسط أو بالرمز الإنجليزي مثل <code className="font-mono">oop</code> أو <code className="font-mono">calc</code>.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setActiveDeptId(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-btn px-4 py-2 text-xs font-bold text-btn-ink hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+            >
+              عرض جميع المواد ({totalCoursesCount})
+            </button>
+          </div>
+        ) : (
+          departmentsToRender.map((dept) => {
+            const sorted = sortCourses(dept.courses);
+            const deptLabel = getDepartmentShortLabel(dept);
 
-          return (
-            <section key={dept.id} className="space-y-4">
-              {/* Section Header */}
-              <div className="flex items-end justify-between gap-3">
-                <div>
-                  <h2 className="font-heading text-[26px] sm:text-[30px] font-bold text-ink leading-tight">
-                    {dept.name}
-                  </h2>
-                  <p className="mt-1 text-sm sm:text-[15px] text-muted">
-                    {dept.slug === "placement-exams"
-                      ? "نماذج ومواد تدريبية لجميع امتحانات الكفاءة"
-                      : `${dept.courses.length} مادة دراسية متاحة`}
-                  </p>
+            return (
+              <section key={dept.id} className="space-y-4">
+                {/* Section Header */}
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <h2 className="font-heading text-[26px] sm:text-[30px] font-bold text-ink leading-tight">
+                      {dept.name}
+                    </h2>
+                    <p className="mt-1 text-sm sm:text-[15px] text-muted">
+                      {dept.slug === "placement-exams"
+                        ? "نماذج ومواد تدريبية لجميع امتحانات الكفاءة"
+                        : `${dept.courses.length} مادة دراسية متاحة`}
+                    </p>
+                  </div>
+                  {activeDeptId && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveDeptId(null)}
+                      className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs font-medium text-muted hover:border-ink/30 hover:text-ink transition-colors cursor-pointer"
+                    >
+                      <span>✕</span>
+                      <span>عرض الكل</span>
+                    </button>
+                  )}
                 </div>
-                {activeDeptId && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveDeptId(null)}
-                    className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs font-medium text-muted hover:border-ink/30 hover:text-ink transition-colors cursor-pointer"
-                  >
-                    <span>✕</span>
-                    <span>عرض الكل</span>
-                  </button>
-                )}
-              </div>
 
-              {/* Course Grid */}
-              {dept.slug === "placement-exams" ? (
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3">
-                  <Card
-                    key="mock-placement"
-                    href="/courses/placement-exams"
-                    slug="placement-exams"
-                    title="امتحانات المستوى"
-                    courseCode={null}
-                    departmentLabel="امتحانات"
-                    description="نماذج ومواد تحضيرية لجميع امتحانات الكفاءة (عربي، إنجليزي، حاسوب)"
-                  />
-                </div>
-              ) : sorted.length > 0 ? (
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3">
-                  {sorted.map((course) => (
+                {/* Course Grid */}
+                {dept.slug === "placement-exams" ? (
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3">
                     <Card
-                      key={course.id}
-                      href={`/courses/${course.slug}`}
-                      slug={course.slug}
-                      title={course.title}
-                      courseCode={course.course_code}
-                      departmentLabel={deptLabel}
-                      badges={buildCourseBadges(course)}
-                      isPinned={savedCourseSlugSet.has(course.slug)}
-                      onTogglePin={() => {
-                        const nowPinned = toggleSavedCourse(course.slug, {
-                          title: course.title,
-                          courseCode: course.course_code,
-                        });
-                        track({
-                          eventType: nowPinned ? "course_pin" : "course_unpin",
-                          courseId: course.id,
-                          courseSlug: course.slug,
-                          metadata: {
-                            source: "homepage_card",
-                            course_title: course.title,
-                          },
-                        });
-                      }}
+                      key="mock-placement"
+                      href="/courses/placement-exams"
+                      slug="placement-exams"
+                      title="امتحانات المستوى"
+                      courseCode={null}
+                      departmentLabel="امتحانات"
+                      description="نماذج ومواد تحضيرية لجميع امتحانات الكفاءة (عربي، إنجليزي، حاسوب)"
                     />
-                  ))}
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-dashed border-line p-8 text-center bg-surface/40">
-                  <p className="text-sm text-muted">
-                    قريباً — يتم تجهيز المحتوى لهذا القسم ✨
-                  </p>
-                </div>
-              )}
-            </section>
-          );
-        })}
+                  </div>
+                ) : sorted.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3">
+                    {sorted.map((course) =>
+                      renderCourseCard(course, deptLabel, "homepage_card")
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-line p-8 text-center bg-surface/40">
+                    <p className="text-sm text-muted">
+                      قريباً — يتم تجهيز المحتوى لهذا القسم ✨
+                    </p>
+                  </div>
+                )}
+              </section>
+            );
+          })
+        )}
       </div>
     </div>
   );

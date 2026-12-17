@@ -13,8 +13,8 @@ import {
   FOUNDER_GITHUB_URL,
 } from "@/lib/constants";
 
-// Static informational page cached for 1 hour at the edge
-export const revalidate = 3600;
+// Static informational page cached for 24 hours at the edge
+export const revalidate = 86400;
 
 export const metadata: Metadata = {
   title: "من أنا",

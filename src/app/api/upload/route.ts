@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidateCourseAndHome } from "@/lib/cache-revalidation";
 import crypto from "node:crypto";
 import type { ResourceType, TargetExam, ExternalPlatform } from "@/types/database";
 import { sanitizeTextForPostgres } from "@/lib/utils";
@@ -226,8 +226,12 @@ async function processFileInBackground(
 
     if (targetStatus === "active") {
       try {
-        revalidatePath("/");
-        revalidatePath("/courses/[slug]", "page");
+        const { data: courseRow } = await supabase
+          .from("courses")
+          .select("slug")
+          .eq("id", courseId)
+          .maybeSingle();
+        revalidateCourseAndHome(courseRow?.slug);
       } catch (revErr) {
         console.warn("[pipeline] Revalidation notice:", revErr);
       }

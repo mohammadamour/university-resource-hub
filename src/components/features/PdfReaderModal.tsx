@@ -13,6 +13,12 @@ import BookmarkIcon from "@/components/ui/BookmarkIcon";
 import { track } from "@/lib/analytics";
 import { getDownloadUrl } from "@/lib/utils";
 import { ensurePromiseWithResolvers } from "@/lib/polyfills";
+import {
+  getSavedPdfPage,
+  savePdfPage,
+  getPdfNightMode,
+  savePdfNightMode,
+} from "@/lib/pdf-reader-prefs";
 
 interface PdfReaderModalProps {
   resource: Resource;
@@ -31,6 +37,7 @@ interface PdfCanvasSurfaceProps {
   pdf: PDFDocumentProxy;
   pageNum: number;
   targetWidth: number;
+  nightMode?: boolean;
   onRendered?: (pageNum: number, pageAspectRatio: number) => void;
 }
 
@@ -49,6 +56,7 @@ function PdfCanvasSurface({
   pdf,
   pageNum,
   targetWidth,
+  nightMode = false,
   onRendered,
 }: PdfCanvasSurfaceProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -140,6 +148,11 @@ function PdfCanvasSurface({
     <canvas
       ref={canvasRef}
       dir="ltr"
+      style={
+        nightMode
+          ? { filter: "invert(0.9) hue-rotate(180deg) contrast(0.95)" }
+          : undefined
+      }
       className={`block bg-white transition-opacity duration-150 ${
         hasPainted ? "opacity-100" : "opacity-0"
       }`}
@@ -171,14 +184,23 @@ export default function PdfReaderModal({
   const [numPages, setNumPages] = useState<number>(resource.page_count || 0);
   const [defaultAspectRatio, setDefaultAspectRatio] = useState<number>(1 / 1.414); // A4 fallback
   const [pageRatios, setPageRatios] = useState<Record<number, number>>({});
-  const [visiblePage, setVisiblePage] = useState<number>(1);
+  const [initialTargetPage, setInitialTargetPage] = useState<number>(
+    () => getSavedPdfPage(resource.id) ?? 1
+  );
+  const [visiblePage, setVisiblePage] = useState<number>(
+    () => getSavedPdfPage(resource.id) ?? 1
+  );
   const [firstPageReady, setFirstPageReady] = useState<boolean>(false);
+  const [scrollRestored, setScrollRestored] = useState<boolean>(false);
+  const [resumedFromPage, setResumedFromPage] = useState<number | null>(null);
+  const [isNightMode, setIsNightMode] = useState<boolean>(() => getPdfNightMode());
   const [zoomIndex, setZoomIndex] = useState<number>(0);
   const [containerWidth, setContainerWidth] = useState<number>(360);
   const [loadProgress, setLoadProgress] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const defaultRatioRef = useRef<number>(1 / 1.414);
+  const initialTargetPageRef = useRef<number>(initialTargetPage);
 
   const zoomScale = ZOOM_STEPS[zoomIndex];
   const quizQuestionCount = resource.quiz_data?.questions?.length || 0;
@@ -291,6 +313,19 @@ export default function PdfReaderModal({
         }
 
         setNumPages(doc.numPages);
+
+        // Clamp saved auto-resume page against actual PDF page count before unlocking render
+        const clampedInitial = Math.max(
+          1,
+          Math.min(doc.numPages, initialTargetPageRef.current || 1)
+        );
+        initialTargetPageRef.current = clampedInitial;
+        setInitialTargetPage(clampedInitial);
+        setVisiblePage(clampedInitial);
+        if (clampedInitial > 1) {
+          setResumedFromPage(clampedInitial);
+        }
+
         setPdfDoc(doc);
       } catch (err) {
         if (!cancelled) {
@@ -321,10 +356,49 @@ export default function PdfReaderModal({
     };
   }, [resource.storage_url, resource.id, resource.course_id, resource.title, courseSlug]);
 
-  // Track visible page once Page 1 has completed painting first
+  // Jump straight to saved auto-resume page once slots mount, before attaching IntersectionObserver
+  useEffect(() => {
+    if (!pdfDoc) return;
+
+    const target = initialTargetPageRef.current;
+    if (target <= 1) {
+      setScrollRestored(true);
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      const slot = scrollContainerRef.current?.querySelector<HTMLElement>(
+        `[data-page-slot="${target}"]`
+      );
+      if (slot) {
+        slot.scrollIntoView({ behavior: "auto", block: "start" });
+      }
+      setScrollRestored(true);
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [pdfDoc]);
+
+  // Persist current reading page to localStorage (debounced) for zero-login auto-resume
+  useEffect(() => {
+    if (!pdfDoc || !firstPageReady || !scrollRestored) return;
+    const timer = setTimeout(() => {
+      savePdfPage(resource.id, visiblePage);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [pdfDoc, firstPageReady, scrollRestored, resource.id, visiblePage]);
+
+  // Auto-dismiss the "Resumed from page X" pill after 5 seconds
+  useEffect(() => {
+    if (!resumedFromPage) return;
+    const timer = setTimeout(() => setResumedFromPage(null), 5000);
+    return () => clearTimeout(timer);
+  }, [resumedFromPage]);
+
+  // Track visible page once initial target page has painted and initial scroll completed
   useEffect(() => {
     const root = scrollContainerRef.current;
-    if (!root || !pdfDoc || !firstPageReady || numPages <= 1) return;
+    if (!root || !pdfDoc || !firstPageReady || !scrollRestored || numPages <= 1) return;
 
     const slots = Array.from(root.querySelectorAll<HTMLElement>("[data-page-slot]"));
     if (slots.length === 0) return;
@@ -363,10 +437,10 @@ export default function PdfReaderModal({
 
     for (const slot of slots) observer.observe(slot);
     return () => observer.disconnect();
-  }, [pdfDoc, firstPageReady, numPages]);
+  }, [pdfDoc, firstPageReady, scrollRestored, numPages]);
 
   const handlePageRendered = useCallback((pageNum: number, ratio: number) => {
-    if (pageNum === 1) {
+    if (pageNum === initialTargetPageRef.current) {
       setFirstPageReady(true);
     }
     if (Number.isFinite(ratio) && ratio > 0) {
@@ -460,6 +534,26 @@ export default function PdfReaderModal({
             </div>
           )}
 
+          {/* Night Mode Toggle (CSS filter on canvas pages only) */}
+          <button
+            type="button"
+            onClick={() => {
+              const next = !isNightMode;
+              setIsNightMode(next);
+              savePdfNightMode(next);
+            }}
+            aria-pressed={isNightMode}
+            aria-label={isNightMode ? "تفعيل الوضع النهاري" : "تفعيل الوضع الليلي للقراءة"}
+            title={isNightMode ? "الوضع النهاري" : "الوضع الليلي للقراءة"}
+            className={`flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border text-sm transition-all active:scale-95 cursor-pointer ${
+              isNightMode
+                ? "border-hi/60 bg-hi text-ink font-bold shadow-xs"
+                : "border-[rgba(241,236,226,0.15)] bg-white/5 text-[#F1ECE2] hover:bg-white/10"
+            }`}
+          >
+            <span aria-hidden="true">{isNightMode ? "☀️" : "🌙"}</span>
+          </button>
+
           {/* WhatsApp Share Button */}
           <button
             type="button"
@@ -511,8 +605,31 @@ export default function PdfReaderModal({
       {/* Scrollable Canvas Viewport */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-auto overscroll-contain px-2 py-3 sm:px-6 sm:py-6"
+        className="relative flex-1 overflow-auto overscroll-contain px-2 py-3 sm:px-6 sm:py-6"
       >
+        {resumedFromPage && pdfDoc && (
+          <div className="sticky top-2 z-30 mx-auto mb-3 flex w-fit max-w-full items-center gap-2 rounded-full border border-[rgba(241,236,226,0.2)] bg-[#1B1F2A]/95 px-3.5 py-1.5 text-xs text-[#F1ECE2] shadow-lg backdrop-blur-sm">
+            <span>تم الاستكمال من صفحة {resumedFromPage}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setResumedFromPage(null);
+                scrollToPage(1);
+              }}
+              className="font-bold text-hi hover:underline cursor-pointer"
+            >
+              من البداية
+            </button>
+            <button
+              type="button"
+              onClick={() => setResumedFromPage(null)}
+              aria-label="إخفاء التنبيه"
+              className="text-[#A3A8B5] hover:text-white cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
         {errorMsg ? (
           <div className="mx-auto my-12 max-w-md rounded-2xl border border-[rgba(241,236,226,0.15)] bg-[#1B1F2A] p-6 text-center space-y-4">
             <div className="text-3xl">📄</div>
@@ -548,9 +665,9 @@ export default function PdfReaderModal({
             className="mx-auto flex w-max min-w-full flex-col items-center gap-3 sm:gap-4"
           >
             {pagesArray.map((pageNum) => {
-              // Strictly render Page 1 alone first so neighbor renders never starve initial paint
+              // Render initialTargetPage alone first (Page 1 or auto-resumed page) so neighbors never starve initial paint
               const shouldRender =
-                pageNum === 1 && !firstPageReady
+                pageNum === initialTargetPage && !firstPageReady
                   ? true
                   : firstPageReady &&
                     Math.abs(pageNum - visiblePage) <= PAGE_WINDOW_RADIUS;
@@ -580,6 +697,7 @@ export default function PdfReaderModal({
                         pdf={pdfDoc}
                         pageNum={pageNum}
                         targetWidth={targetRenderWidth}
+                        nightMode={isNightMode}
                         onRendered={handlePageRendered}
                       />
                     </div>

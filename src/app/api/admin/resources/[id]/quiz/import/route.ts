@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { extractCourseSlug, revalidateCourseAndHome } from "@/lib/cache-revalidation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sanitizeTextForPostgres } from "@/lib/utils";
 import { sendOpsAlert } from "@/lib/ops-alerts";
@@ -340,7 +340,7 @@ export async function POST(request: Request, props: RouteProps) {
 
   const { data: resource, error: fetchError } = await supabase
     .from("resources")
-    .select("id, title, course_id, quiz_data, status")
+    .select("id, title, course_id, quiz_data, status, course:courses(slug)")
     .eq("id", id)
     .single();
 
@@ -412,10 +412,7 @@ export async function POST(request: Request, props: RouteProps) {
   }
 
   // Invalidate the edge cache so the course page reflects the new quiz bank instantly
-  revalidatePath("/");
-  if (resource.course_id) {
-    revalidatePath("/courses/[slug]", "page");
-  }
+  revalidateCourseAndHome(extractCourseSlug(resource.course));
 
   const imported = mode === "replace"
     ? incomingQuestions.length

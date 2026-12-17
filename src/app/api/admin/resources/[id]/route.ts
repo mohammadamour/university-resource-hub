@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { extractCourseSlug, revalidateCourseAndHome } from "@/lib/cache-revalidation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ResourceType, ResourceStatus } from "@/types/database";
 import { sendOpsAlert } from "@/lib/ops-alerts";
@@ -29,10 +29,10 @@ export async function DELETE(request: Request, props: RouteProps) {
   try {
     const supabase = createAdminClient();
 
-    // 1. Fetch resource metadata to identify course_id and storage target
+    // 1. Fetch resource metadata to identify course_id, slug, and storage target
     const { data: resource, error: fetchError } = await supabase
       .from("resources")
-      .select("id, course_id, storage_url")
+      .select("id, course_id, storage_url, course:courses(slug)")
       .eq("id", id)
       .single();
 
@@ -78,9 +78,8 @@ export async function DELETE(request: Request, props: RouteProps) {
       );
     }
 
-    // Invalidate edge cache so public course pages and catalog update immediately
-    revalidatePath("/");
-    revalidatePath("/courses/[slug]", "page");
+    // Invalidate edge cache so public views update immediately
+    revalidateCourseAndHome(extractCourseSlug(resource.course));
 
     return NextResponse.json({
       success: true,
@@ -227,12 +226,7 @@ export async function PATCH(request: Request, props: RouteProps) {
     }
 
     // Invalidate edge cache so public views update immediately
-    revalidatePath("/");
-    if (updatedResource?.course?.slug) {
-      revalidatePath(`/courses/${updatedResource.course.slug}`);
-    } else {
-      revalidatePath("/courses/[slug]", "page");
-    }
+    revalidateCourseAndHome(updatedResource?.course?.slug);
 
     return NextResponse.json({
       success: true,
