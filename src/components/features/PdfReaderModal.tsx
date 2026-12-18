@@ -746,7 +746,8 @@ export default function PdfReaderModal({
       </div>
 
       {/* Sticky Bottom Action Bar (Page Navigation + Mobile Zoom + Docked Quiz CTA) */}
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[rgba(241,236,226,0.1)] bg-[#1B1F2A] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-5 min-h-[64px]">
+      {/* Bottom/start padding keeps controls clear of Netlify's floating bottom-right badge */}
+      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[rgba(241,236,226,0.1)] bg-[#1B1F2A] px-3 pt-2.5 pb-[max(3.25rem,calc(env(safe-area-inset-bottom)+2.5rem))] sm:px-5 sm:ps-52 sm:pb-2.5 min-h-[64px]">
         <div className="flex flex-1 sm:flex-initial items-center justify-between sm:justify-start gap-1.5 sm:gap-2">
           <div className="flex items-center gap-1.5">
             <button
