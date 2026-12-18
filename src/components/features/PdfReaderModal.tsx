@@ -23,6 +23,8 @@ import {
 interface PdfReaderModalProps {
   resource: Resource;
   courseSlug?: string;
+  initialPage?: number | null;
+  onPageChange?: (page: number) => void;
   isSaved: boolean;
   onToggleSave: () => void;
   onClose: () => void;
@@ -173,6 +175,8 @@ function PdfCanvasSurface({
 export default function PdfReaderModal({
   resource,
   courseSlug,
+  initialPage,
+  onPageChange,
   isSaved,
   onToggleSave,
   onClose,
@@ -180,20 +184,23 @@ export default function PdfReaderModal({
 }: PdfReaderModalProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const hasExplicitInitialPage = Boolean(initialPage && initialPage >= 1);
+
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState<number>(resource.page_count || 0);
   const [defaultAspectRatio, setDefaultAspectRatio] = useState<number>(1 / 1.414); // A4 fallback
   const [pageRatios, setPageRatios] = useState<Record<number, number>>({});
-  const [initialTargetPage, setInitialTargetPage] = useState<number>(
-    () => getSavedPdfPage(resource.id) ?? 1
+  const [initialTargetPage, setInitialTargetPage] = useState<number>(() =>
+    hasExplicitInitialPage ? initialPage! : getSavedPdfPage(resource.id) ?? 1
   );
-  const [visiblePage, setVisiblePage] = useState<number>(
-    () => getSavedPdfPage(resource.id) ?? 1
+  const [visiblePage, setVisiblePage] = useState<number>(() =>
+    hasExplicitInitialPage ? initialPage! : getSavedPdfPage(resource.id) ?? 1
   );
   const [firstPageReady, setFirstPageReady] = useState<boolean>(false);
   const [scrollRestored, setScrollRestored] = useState<boolean>(false);
   const [resumedFromPage, setResumedFromPage] = useState<number | null>(null);
   const [isNightMode, setIsNightMode] = useState<boolean>(() => getPdfNightMode());
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [zoomIndex, setZoomIndex] = useState<number>(0);
   const [containerWidth, setContainerWidth] = useState<number>(360);
   const [loadProgress, setLoadProgress] = useState<number | null>(null);
@@ -314,7 +321,7 @@ export default function PdfReaderModal({
 
         setNumPages(doc.numPages);
 
-        // Clamp saved auto-resume page against actual PDF page count before unlocking render
+        // Clamp initial target page (explicit ?page=X or saved auto-resume) against actual PDF page count
         const clampedInitial = Math.max(
           1,
           Math.min(doc.numPages, initialTargetPageRef.current || 1)
@@ -322,7 +329,7 @@ export default function PdfReaderModal({
         initialTargetPageRef.current = clampedInitial;
         setInitialTargetPage(clampedInitial);
         setVisiblePage(clampedInitial);
-        if (clampedInitial > 1) {
+        if (clampedInitial > 1 && !hasExplicitInitialPage) {
           setResumedFromPage(clampedInitial);
         }
 
@@ -354,7 +361,7 @@ export default function PdfReaderModal({
         activeLoadingTask.destroy().catch(() => {});
       }
     };
-  }, [resource.storage_url, resource.id, resource.course_id, resource.title, courseSlug]);
+  }, [resource.storage_url, resource.id, resource.course_id, resource.title, courseSlug, hasExplicitInitialPage]);
 
   // Jump straight to saved auto-resume page once slots mount, before attaching IntersectionObserver
   useEffect(() => {
@@ -379,14 +386,15 @@ export default function PdfReaderModal({
     return () => cancelAnimationFrame(frame);
   }, [pdfDoc]);
 
-  // Persist current reading page to localStorage (debounced) for zero-login auto-resume
+  // Persist current reading page to localStorage & URL ?page=X (debounced to protect Safari replaceState rate limit)
   useEffect(() => {
     if (!pdfDoc || !firstPageReady || !scrollRestored) return;
     const timer = setTimeout(() => {
       savePdfPage(resource.id, visiblePage);
+      onPageChange?.(visiblePage);
     }, 350);
     return () => clearTimeout(timer);
-  }, [pdfDoc, firstPageReady, scrollRestored, resource.id, visiblePage]);
+  }, [pdfDoc, firstPageReady, scrollRestored, resource.id, visiblePage, onPageChange]);
 
   // Auto-dismiss the "Resumed from page X" pill after 5 seconds
   useEffect(() => {
@@ -554,11 +562,39 @@ export default function PdfReaderModal({
             <span aria-hidden="true">{isNightMode ? "☀️" : "🌙"}</span>
           </button>
 
+          {/* Copy Direct File/Page Link (Desktop) */}
+          <button
+            type="button"
+            onClick={() => {
+              onPageChange?.(visiblePage);
+              if (typeof window !== "undefined" && navigator.clipboard) {
+                navigator.clipboard.writeText(window.location.href).catch(() => {});
+                setCopiedLink(true);
+                setTimeout(() => setCopiedLink(false), 1800);
+              }
+            }}
+            aria-label="نسخ الرابط المباشر"
+            title={copiedLink ? "تم نسخ الرابط ✓" : "نسخ الرابط المباشر للملف"}
+            className={`hidden sm:flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
+              copiedLink
+                ? "border-hi/60 bg-hi text-ink font-bold"
+                : "border-[rgba(241,236,226,0.15)] bg-white/5 text-[#F1ECE2] hover:bg-white/10"
+            }`}
+          >
+            <span>{copiedLink ? "✓ تم النسخ" : "🔗 نسخ الرابط"}</span>
+          </button>
+
           {/* WhatsApp Share Button */}
           <button
             type="button"
             onClick={() => {
-              const text = `ملخص: ${resource.title}\nتصفحه الآن على منصة ملخصات:\n${typeof window !== "undefined" ? window.location.href : "https://molakhasat.me"}`;
+              onPageChange?.(visiblePage);
+              const shareUrl =
+                typeof window !== "undefined" ? window.location.href : "https://molakhasat.me";
+              if (typeof window !== "undefined" && navigator.clipboard) {
+                navigator.clipboard.writeText(shareUrl).catch(() => {});
+              }
+              const text = `ملخص: ${resource.title}\nتصفحه الآن على منصة ملخصات:\n${shareUrl}`;
               if (typeof window !== "undefined") {
                 window.location.href = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
               }

@@ -26,6 +26,8 @@ export interface NativeQuizProps {
   resourceId?: string | null;
   courseId?: string;
   onClose?: () => void;
+  /** Optional external modal launcher (used by ResourceList to open card quizzes in URL-synced portal) */
+  onRequestOpen?: () => void;
 }
 
 const OPTION_LETTERS = ["أ", "ب", "ج", "د"];
@@ -226,6 +228,7 @@ export default function NativeQuiz({
   resourceId,
   courseId,
   onClose,
+  onRequestOpen,
 }: NativeQuizProps) {
   const bank: QuizQuestion[] = useMemo(() => quizData?.questions || [], [quizData]);
   const bankSize = bank.length;
@@ -593,6 +596,10 @@ export default function NativeQuiz({
           type="button"
           data-quiz-start="true"
           onClick={() => {
+            if (onRequestOpen) {
+              onRequestOpen();
+              return;
+            }
             const shouldConfigure = activeBankSize > 10 || hasMidtermOptions;
             setIsOpen(true);
             setIsConfiguring(shouldConfigure);

@@ -12,6 +12,14 @@ import { toggleSavedResource, useBookmarks } from "@/lib/bookmarks";
 import { track } from "@/lib/analytics";
 import { buildCourseGlobalQuizData, type CourseQuizScope } from "@/lib/quiz-aggregator";
 import { getDownloadUrl } from "@/lib/utils";
+import {
+  parseCourseModalFromSearch,
+  buildCourseModalUrl,
+  pushCourseModalHistory,
+  replaceCourseModalHistory,
+  closeCourseModalHistory,
+  syncPdfPageInUrl,
+} from "@/lib/modal-url";
 
 // Code-split the pdf.js reader modal so initial course page JS pays 0 KB overhead
 const PdfReaderModal = dynamic(
@@ -133,6 +141,10 @@ function ResourceCover({
  * 3. Shelf 3: 📝 أسئلة ونماذج امتحانات (type === 'past_exam', hidden if empty)
  * 4. Shelf 4: 🗂️ أرشيف إضافي ومصادر خارجية (Collapsible Drawer with sub-categories)
  */
+type ActiveQuizModal =
+  | { kind: "global"; autoStart: boolean; sessionKey: number }
+  | { kind: "resource"; resource: Resource; autoStart: boolean; sessionKey: number };
+
 export default function ResourceList({
   resources,
   courseId,
@@ -141,15 +153,15 @@ export default function ResourceList({
 }: ResourceListProps) {
   const [activeEmbedId, setActiveEmbedId] = useState<string | null>(null);
   const [activeReaderResource, setActiveReaderResource] = useState<Resource | null>(null);
+  const [initialReaderPage, setInitialReaderPage] = useState<number | null>(null);
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<"all" | "official" | "summary" | "past_exam">("all");
   const [selectedQuizScope, setSelectedQuizScope] = useState<CourseQuizScope>("final_all");
   const [selectedQuizCount, setSelectedQuizCount] = useState<5 | 10 | 20 | "all">(10);
   const [selectedQuizDifficulty, setSelectedQuizDifficulty] = useState<"balanced" | "easy" | "medium" | "hard">("balanced");
-  const [isGlobalQuizOpen, setIsGlobalQuizOpen] = useState(false);
-  const [globalQuizAutoStart, setGlobalQuizAutoStart] = useState(true);
-  const [globalQuizSessionKey, setGlobalQuizSessionKey] = useState(0);
+  const [activeQuizModal, setActiveQuizModal] = useState<ActiveQuizModal | null>(null);
+  const quizSessionSeqRef = useRef(0);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasTrackedViewRef = useRef(false);
@@ -168,7 +180,10 @@ export default function ResourceList({
     try {
       const url = new URL(window.location.href);
       const deepLinkedId =
-        url.searchParams.get("res") || url.searchParams.get("rid") || undefined;
+        url.searchParams.get("res") ||
+        url.searchParams.get("rid") ||
+        url.searchParams.get("file") ||
+        undefined;
       const matched = deepLinkedId
         ? resources.find((r) => r.id === deepLinkedId)
         : undefined;
@@ -216,13 +231,22 @@ export default function ResourceList({
   };
 
   const handleOpenPdfReader = (resource: Resource) => {
+    setInitialReaderPage(null);
     setActiveReaderResource(resource);
+    pushCourseModalHistory({ type: "pdf", fileId: resource.id, page: null });
     track({
       eventType: "pdf_reader_open",
       resourceId: resource.id,
       courseId,
       courseSlug,
       resourceTitle: resource.title,
+    });
+  };
+
+  const handleClosePdfReader = () => {
+    closeCourseModalHistory(() => {
+      setActiveReaderResource(null);
+      setInitialReaderPage(null);
     });
   };
 
@@ -269,21 +293,30 @@ export default function ResourceList({
     );
   };
 
+  // Filter active resources only
+  const activeResources = useMemo(
+    () => resources.filter((r) => (r.status || "active") === "active"),
+    [resources]
+  );
+
   const handleStartQuizFromReader = (resourceId: string) => {
-    setActiveReaderResource(null);
-    setTimeout(() => {
-      const dock = document.getElementById(`quiz-${resourceId}`);
-      if (dock) {
-        const trigger = dock.querySelector<HTMLButtonElement>("[data-quiz-start='true']");
-        if (trigger) trigger.click();
-        dock.scrollIntoView({ behavior: "smooth", block: "center" });
-      } else {
-        document.getElementById(`res-${resourceId}`)?.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-        });
-      }
-    }, 80);
+    const matched = activeResources.find((r) => r.id === resourceId);
+    if (matched?.quiz_data?.questions?.length) {
+      quizSessionSeqRef.current += 1;
+      // Swap history entry in-place (PDF -> Quiz) so mobile Back returns to the course page
+      replaceCourseModalHistory({ type: "quiz", fileId: matched.id });
+      setActiveReaderResource(null);
+      setInitialReaderPage(null);
+      setActiveQuizModal({
+        kind: "resource",
+        resource: matched,
+        autoStart: false,
+        sessionKey: quizSessionSeqRef.current,
+      });
+      return;
+    }
+
+    handleClosePdfReader();
   };
 
   // Auto-scroll and highlight target resource if deep-linked via WhatsApp / share URL
@@ -325,14 +358,20 @@ export default function ResourceList({
     }
   }, []);
 
-  // WhatsApp 1-tap share with deep-link & UTM tracking.
+  // WhatsApp 1-tap share with direct modal deep-link & UTM tracking.
   // Rule 6 compliant: Uses direct window.location.href assignment to prevent WKWebView popup blockage.
   const handleShareResource = (resource: Resource) => {
     if (typeof window === "undefined") return;
 
     const origin = window.location.origin;
     const currentPath = courseSlug ? `/courses/${courseSlug}` : window.location.pathname;
-    const shareUrl = `${origin}${currentPath}?res=${resource.id}&utm_source=whatsapp&utm_medium=resource_share#res-${resource.id}`;
+    const baseUrl = `${origin}${currentPath}?utm_source=whatsapp&utm_medium=resource_share`;
+
+    const shareUrl = isInAppReadablePdf(resource)
+      ? `${origin}${buildCourseModalUrl(baseUrl, { type: "pdf", fileId: resource.id, page: null })}`
+      : resource.quiz_data?.questions?.length
+      ? `${origin}${buildCourseModalUrl(baseUrl, { type: "quiz", fileId: resource.id })}`
+      : `${origin}${currentPath}?res=${resource.id}&utm_source=whatsapp&utm_medium=resource_share#res-${resource.id}`;
 
     const intro = courseTitle
       ? `ملخص لمادة ${courseTitle} مع بنك أسئلة وكويزات تفاعلية:`
@@ -391,12 +430,6 @@ export default function ResourceList({
 
     return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
   };
-
-  // Filter active resources only
-  const activeResources = useMemo(
-    () => resources.filter((r) => (r.status || "active") === "active"),
-    [resources]
-  );
 
   // ─── Shelf 1: 📚 خطة المادة / المرجع الرسمي (Guides + Featured Syllabus/Slides) ───
   const officialSyllabusResources = useMemo(
@@ -479,20 +512,100 @@ export default function ResourceList({
     [activeResources, courseTitle, selectedQuizScope]
   );
 
-  // Lock background scroll & bind Escape key while course-global quiz modal is open
+  // Sync URL modal deep links (`?modal=pdf&file=id`, `?modal=quiz`) on mount and browser Back/Forward
   useEffect(() => {
-    if (!isGlobalQuizOpen) return;
+    if (typeof window === "undefined") return;
+
+    const applyModalFromLocation = () => {
+      const parsed = parseCourseModalFromSearch(window.location.search);
+      if (parsed.type === "pdf") {
+        const matched = activeResources.find(
+          (r) => r.id === parsed.fileId && isInAppReadablePdf(r)
+        );
+        if (matched) {
+          setActiveQuizModal(null);
+          setInitialReaderPage(parsed.page);
+          setActiveReaderResource(matched);
+          return;
+        }
+        setActiveReaderResource(null);
+        setInitialReaderPage(null);
+        setActiveQuizModal(null);
+        return;
+      }
+
+      if (parsed.type === "quiz") {
+        setActiveReaderResource(null);
+        setInitialReaderPage(null);
+
+        if (parsed.fileId) {
+          const matched = activeResources.find(
+            (r) => r.id === parsed.fileId && Boolean(r.quiz_data?.questions?.length)
+          );
+          if (matched) {
+            quizSessionSeqRef.current += 1;
+            setActiveQuizModal({
+              kind: "resource",
+              resource: matched,
+              autoStart: false,
+              sessionKey: quizSessionSeqRef.current,
+            });
+            return;
+          }
+        }
+
+        if (courseQuizFull && courseQuizFull.allScopeCount > 0) {
+          quizSessionSeqRef.current += 1;
+          setActiveQuizModal({
+            kind: "global",
+            autoStart: false,
+            sessionKey: quizSessionSeqRef.current,
+          });
+          return;
+        }
+
+        setActiveQuizModal(null);
+        return;
+      }
+
+      setActiveReaderResource(null);
+      setInitialReaderPage(null);
+      setActiveQuizModal(null);
+    };
+
+    // Defer initial URL modal hydration cleanly outside synchronous effect body
+    const initTimer = setTimeout(applyModalFromLocation, 0);
+    window.addEventListener("popstate", applyModalFromLocation);
+    return () => {
+      clearTimeout(initTimer);
+      window.removeEventListener("popstate", applyModalFromLocation);
+    };
+  }, [activeResources, courseQuizFull]);
+
+  const handleCloseQuizModal = () => {
+    closeCourseModalHistory(() => {
+      setActiveQuizModal(null);
+    });
+  };
+
+  // Lock background scroll & bind Escape key while any quiz modal is open
+  useEffect(() => {
+    if (!activeQuizModal) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsGlobalQuizOpen(false);
+      if (e.key === "Escape") {
+        closeCourseModalHistory(() => {
+          setActiveQuizModal(null);
+        });
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [isGlobalQuizOpen]);
+  }, [activeQuizModal]);
 
   // Handler for sidebar (autoStart=true) & mobile-banner (autoStart=false -> opens modal customizer)
   const handleStartGlobalQuiz = (autoStart = true) => {
@@ -500,9 +613,25 @@ export default function ResourceList({
       showToast("لا تتوفر أسئلة كويز لهذه المادة حالياً 📝");
       return;
     }
-    setGlobalQuizAutoStart(autoStart);
-    setGlobalQuizSessionKey((prev) => prev + 1);
-    setIsGlobalQuizOpen(true);
+    quizSessionSeqRef.current += 1;
+    pushCourseModalHistory({ type: "quiz", fileId: null });
+    setActiveQuizModal({
+      kind: "global",
+      autoStart,
+      sessionKey: quizSessionSeqRef.current,
+    });
+  };
+
+  const handleOpenResourceQuiz = (resource: Resource) => {
+    if (!resource.quiz_data?.questions?.length) return;
+    quizSessionSeqRef.current += 1;
+    pushCourseModalHistory({ type: "quiz", fileId: resource.id });
+    setActiveQuizModal({
+      kind: "resource",
+      resource,
+      autoStart: false,
+      sessionKey: quizSessionSeqRef.current,
+    });
   };
 
   // Filter tabs definition: الكل -> خطة المادة / المرجع -> ملخصات دراسية -> أسئلة سنوات
@@ -821,6 +950,7 @@ export default function ResourceList({
               defaultOpen={isQuiz}
               resourceId={resource.id}
               courseId={resource.course_id}
+              onRequestOpen={!isQuiz ? () => handleOpenResourceQuiz(resource) : undefined}
             />
           </div>
         )}
@@ -1482,47 +1612,74 @@ export default function ResourceList({
           key={activeReaderResource.id}
           resource={activeReaderResource}
           courseSlug={courseSlug}
+          initialPage={initialReaderPage}
+          onPageChange={(page) => syncPdfPageInUrl(activeReaderResource.id, page)}
           isSaved={savedResourceIdSet.has(activeReaderResource.id)}
           onToggleSave={() => handleToggleSaveResource(activeReaderResource)}
-          onClose={() => setActiveReaderResource(null)}
+          onClose={handleClosePdfReader}
           onStartQuiz={handleStartQuizFromReader}
         />
       )}
 
-      {/* Course-Global Quiz Modal (Portaled above sticky Header & Drawers) */}
-      {isGlobalQuizOpen &&
-        courseQuizFull &&
+      {/* Unified Course-Global & Resource Quiz Modal (Portaled above sticky Header & Drawers) */}
+      {activeQuizModal &&
         typeof document !== "undefined" &&
+        (activeQuizModal.kind === "global"
+          ? Boolean(courseQuizFull)
+          : Boolean(activeQuizModal.resource.quiz_data?.questions?.length)) &&
         createPortal(
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={courseQuizFull.quizData.sourceTitle || "اختبار شامل للمادة"}
+            aria-label={
+              activeQuizModal.kind === "global"
+                ? courseQuizFull?.quizData.sourceTitle || "اختبار شامل للمادة"
+                : activeQuizModal.resource.title
+            }
             dir="rtl"
             className="fixed inset-0 z-[75] flex items-center justify-center bg-ink/60 backdrop-blur-xs p-3 sm:p-6 animate-in fade-in duration-150"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setIsGlobalQuizOpen(false);
+              if (e.target === e.currentTarget) handleCloseQuizModal();
             }}
           >
             <div className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-[28px] shadow-2xl">
-              <NativeQuiz
-                key={`global-${courseId || "course"}-${selectedQuizScope}-${globalQuizAutoStart}-${globalQuizSessionKey}`}
-                quizData={courseQuizFull.quizData}
-                sourceTitle={
-                  selectedQuizScope === "midterm" && courseQuiz
-                    ? courseQuiz.quizData.sourceTitle
-                    : courseQuizFull.quizData.sourceTitle
-                }
-                scope="course"
-                courseExamMode={selectedQuizScope}
-                courseId={courseId}
-                resourceId={null}
-                openToConfig={!globalQuizAutoStart}
-                autoStart={globalQuizAutoStart}
-                initialCount={selectedQuizCount}
-                initialMode={selectedQuizDifficulty}
-                onClose={() => setIsGlobalQuizOpen(false)}
-              />
+              {activeQuizModal.kind === "global" && courseQuizFull ? (
+                <NativeQuiz
+                  key={`global-${courseId || "course"}-${selectedQuizScope}-${activeQuizModal.autoStart}-${activeQuizModal.sessionKey}`}
+                  quizData={courseQuizFull.quizData}
+                  sourceTitle={
+                    selectedQuizScope === "midterm" && courseQuiz
+                      ? courseQuiz.quizData.sourceTitle
+                      : courseQuizFull.quizData.sourceTitle
+                  }
+                  scope="course"
+                  courseExamMode={selectedQuizScope}
+                  courseId={courseId}
+                  resourceId={null}
+                  openToConfig={!activeQuizModal.autoStart}
+                  autoStart={activeQuizModal.autoStart}
+                  initialCount={selectedQuizCount}
+                  initialMode={selectedQuizDifficulty}
+                  onClose={handleCloseQuizModal}
+                />
+              ) : activeQuizModal.kind === "resource" &&
+                activeQuizModal.resource.quiz_data ? (
+                <NativeQuiz
+                  key={`res-quiz-${activeQuizModal.resource.id}-${activeQuizModal.sessionKey}`}
+                  quizData={activeQuizModal.resource.quiz_data}
+                  sourceTitle={activeQuizModal.resource.title}
+                  scope="resource"
+                  courseId={activeQuizModal.resource.course_id}
+                  resourceId={activeQuizModal.resource.id}
+                  openToConfig={
+                    activeQuizModal.resource.quiz_data.questions.length > 10
+                  }
+                  autoStart={
+                    activeQuizModal.resource.quiz_data.questions.length <= 10
+                  }
+                  onClose={handleCloseQuizModal}
+                />
+              ) : null}
             </div>
           </div>,
           document.body
