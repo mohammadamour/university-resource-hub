@@ -4,34 +4,49 @@ A lean, zero-friction protocol for seeding high-yield university materials, gene
 
 ---
 
-## 🎯 1. Definition of "Course Done" (Midterm Season MVP)
+## 🎯 1. Definition of "Course Done" (Gold-Standard Top-Course Blueprint)
 
-A course is considered **DONE** and ready for students when it has:
+Do **not** spread effort thin across all 44 courses. Make the **top-performing courses** (highest traffic & highest student demand) complete, clean, and self-contained before touching low-traffic courses.
 
-1. **Tier 1 (Core Shelf):** 1x Midterm Gold Summary (with AI Quiz) + 1x Solved Past Midterm Bank.
-2. **Tier 2 (Archive Drawer):** 1x Merged Official Slides/Textbook (Midterm Scope only: Ch 1–X).
-3. **Tier 3 (Toolkit Grid):** 1x Curated YouTube Playlist link (Best Arabic lecturer/channel).
+A priority course is considered **DONE** when its library contains **only high-signal, non-redundant files**:
 
-_Do NOT waste time on Final exam materials right now. Win Midterm season first._
+1. **Core Material (Shelf 1 — `is_featured: true`):** 1x clean Official Textbook or Merged Official Slides (plus syllabus/study plan if separate).
+2. **Gold Summaries (Shelf 2 — `type: "summary"`):**
+   - 1x **Midterm Gold Summary** (`target_exam: "midterm"`)
+   - 1x **Final / Post-Midterm Gold Summary** (`target_exam: "final"`)
+3. **Consolidated Past-Exam Banks (Shelf 3 — `type: "past_exam"`):**
+   - 1x **Consolidated Midterm Past-Exam Bank** (`target_exam: "midterm"`) — best past midterm papers/questions merged, duplicates removed, **highest-yield / cleanest questions placed at the top**.
+   - 1x **Consolidated Final Past-Exam Bank** (`target_exam: "final"`) — best past final papers/questions merged, duplicates removed, **highest-yield / cleanest questions placed at the top**.
+   - *(Note: If a technical course has diagram/circuit-heavy questions that cannot be cleanly text-extracted, keep a slim visual supplement or embedded figures rather than losing those problems.)*
+4. **Adaptive Interactive Quiz (`quiz_data`):**
+   - Verified MCQ JSON built from the consolidated past exams + high-yield MCQ variations, with every question explicitly tagged `"examScope": "midterm"` or `"final"` so `<NativeQuiz />` adapts automatically when students choose **الميد فقط** vs **الفاينل / شامل**.
+5. **External Toolkit (Shelf 4 — Optional):** 1x Curated Arabic YouTube Playlist link (best lecturer/channel).
+
+_Rule of Thumb: Consolidate and purge low-quality/duplicate files before adding new ones. Fewer, higher-signal files beat 12 fragmented PDFs._
 
 ---
 
-## ⚡ 2. The 4-Step Upload Workflow
+## ⚡ 2. The Consolidation, Purge & Upload Workflow
 
-```
-[1. Select] ➔ [2. Generate Aesthetic PDF] ➔ [3. Ingest via Admin] ➔ [4. 3-Min Audit]
+```text
+[1. Audit & Triage] ➔ [2. Classify & Deduplicate] ➔ [3. Build JSON + Deterministic PDF] ➔ [4. Safe Replace & Purge]
 ```
 
-1. **Select Scope:** Focus strictly on Midterm chapters (e.g., Chapters 1–5).
-2. **Generate Aesthetic PDF:** Use Prompt 1 below in Claude. It generates a self-contained HTML document. Open it in Chrome/Edge, press **`Ctrl + P`** ➔ **Save as PDF**. Clean vector styling in 5 seconds.
-3. **Admin Ingest (`/admin/resources`):**
-   - **Tier 1 (`is_featured: true`):** The primary Midterm Summary & Past Exam sheets.
-   - **Tier 2 (`is_featured: false`):** The Merged Slides & individual chapter slides.
-   - Title standard: `[Topic / Scope] | [Description]` (e.g., `فصول الميد (1-5) | السلايدات الرسمية المعتمَدة`).
-4. **3-Minute Sanity Gate:**
-   - Check TOC / Chapter alignment (30s).
-   - Spot-check 1 complex formula or code block (60s).
-   - Audit the generated quiz using Prompt 2 below (60s).
+1. **Audit & Triage (Per Top Course):**
+   - List all existing active files for the course. Flag low-quality/blurry scans, empty duplicates, and disjointed past-exam scraps.
+2. **Classify, Deduplicate & Rank:**
+   - Cross-reference every past-exam paper against the **Core Material / Syllabus** to classify it accurately as **`midterm`** vs **`final`** (never trust misleading filenames alone).
+   - Remove exact/near-duplicate questions, ignore handwritten student markings, and order the surviving questions with the **highest-yield, clearest exam items at the top**.
+   - Convert open-ended / code-trace / short-answer past-exam questions into clean 4-option MCQs (or variations of classic exam traps) for interactive practice.
+3. **Build Verified JSON + Zero-Token HTML-to-PDF:**
+   - **JSON (`src/quiz_seeds/`):** Produce verified `QuizData` JSON (using §5 + §4) with `"examScope": "midterm" | "final"`.
+   - **PDF Export (`0` LLM tokens for HTML):** Run the deterministic JSON-to-HTML exporter (`scripts/export-quiz-html.ts`, once built) to generate clean Warm Parchment Midterm & Final PDFs -> open in Chrome/Edge -> `Ctrl + P` -> **Save as PDF**.
+   - **Gold Summaries:** Use Prompt §3 only when synthesizing a new Midterm/Final survival guide from raw slides.
+4. **Safe Replace, Link-Preservation & Purge (`/admin/resources`):**
+   - **Preserve existing UUIDs when upgrading:** Replace the *best* existing `past_exam` resource row in-place with the new consolidated PDF (keeps shared WhatsApp links, `/r/:id` QR watermarks, and student bookmarks working!) and **migrate/merge any existing `quiz_data`** before retiring old rows.
+   - **Retire redundant files cleanly:** Set superseded duplicate rows to `status: "rejected"` (or hard-delete only if unreadable/unused garbage).
+   - **Title Standard:** `[Scope] | [Description]` (e.g., `بنك أسئلة الميد الشامل (مرتب حسب الأهمية) | تجميعة سنوات محلولة`, `ملخص الفاينل الذهبي | الفصول 5–9`).
+   - **3-Minute Sanity Gate:** Verify Midterm vs. Final boundaries, spot-check 1 complex formula/code trace, and test both **الميد فقط** and **الفاينل / شامل** modes in `<NativeQuiz />`.
 
 ---
 
@@ -124,9 +139,11 @@ You are an expert university professor and exam designer creating high-yield mul
    - Focus strictly on post-Midterm chapters / Final exam material.
    - Do NOT repeat or include topics listed in "Exclude Topics/Questions" or present in an attached Midterm file.
    - Set `"examScope": "final"` on every question.
-3. UNINDEXED MIXED PAST-EXAM EXTRACTION:
-   - Extract, deduplicate, and standardize valid exam questions from the attached past papers / screenshots (use slides/summary to fact-check).
-   - ONLY set `"examScope": "midterm"` if the exam page/header explicitly states Midterm; otherwise set `"examScope": "final"` (never guess a Midterm cutoff).
+3. UNINDEXED MIXED PAST-EXAM CONSOLIDATION & VARIATION:
+   - Extract, deduplicate, and standardize valid exam questions from the attached past papers / screenshots (use the attached Core Slides/Syllabus to fact-check and determine exact Midterm vs Final boundaries).
+   - Order questions with the **highest-yield, most-repeated, clearest exam items first**.
+   - Where past papers contain short-answer, code-trace, or essay questions, convert them into crisp 4-option MCQs (or create high-yield variations targeting the same exam trap) so students can practice them interactively.
+   - Classify `"examScope": "midterm"` vs `"final"` using the syllabus/core slides; if genuinely uncertain, default conservatively to `"final"`.
 4. FULL-COURSE SPLIT (only when full syllabus boundaries are clear in the attached material):
    - Balance ~45% `"examScope": "midterm"` (first half) and ~55% `"examScope": "final"` (second half), covering all chapters evenly without overloading Chapter 1.
 
@@ -166,9 +183,11 @@ You are an expert university professor and exam designer creating high-yield mul
 
 ---
 
-## 🎨 6. Prompt: Stylized Question Bank HTML-to-PDF (From Verified JSON)
+## 🎨 6. Stylized Question Bank HTML-to-PDF (Zero-Token Deterministic Workflow + LLM Fallback)
 
-Use this prompt **after** you have finished generating and cross-model verifying your Quiz JSON (§5 + §4). Paste the verified JSON directly at the bottom. It outputs a single self-contained, A4 print-ready HTML file (`Ctrl + P` → Save as PDF) styled in **Molakhasat's Warm Parchment theme** with full branding.
+> **⚠️ Token-Saving Rule:** **Do NOT paste 50–100+ questions into Claude/GPT just to render HTML/CSS.** Asking an LLM to write repetitive HTML cards burns ~65% of your output tokens and truncates large banks.
+> - **Primary Method (0 LLM Tokens):** Once your JSON is verified (§5 + §4), use the deterministic script (`scripts/export-quiz-html.ts`) to split/render Midterm & Final Warm Parchment HTML files locally, then `Ctrl + P` -> Save as PDF.
+> - **LLM Fallback Prompt (Use only for small <25Q one-off banks when no CLI is available):**
 
 ```markdown
 [BANK CONFIG]
