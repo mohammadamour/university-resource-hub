@@ -14,38 +14,37 @@ A priority course is considered **DONE** when its library contains **only high-s
 2. **Gold Summaries (Shelf 2 — `type: "summary"`):**
    - 1x **Midterm Gold Summary** (`target_exam: "midterm"`)
    - 1x **Final / Post-Midterm Gold Summary** (`target_exam: "final"`)
-3. **Consolidated Past-Exam Banks (Shelf 3 — `type: "past_exam"`):**
-   - 1x **Consolidated Midterm Past-Exam Bank** (`target_exam: "midterm"`) — best past midterm papers/questions merged, duplicates removed, **highest-yield / cleanest questions placed at the top**.
-   - 1x **Consolidated Final Past-Exam Bank** (`target_exam: "final"`) — best past final papers/questions merged, duplicates removed, **highest-yield / cleanest questions placed at the top**.
-   - *(Note: If a technical course has diagram/circuit-heavy questions that cannot be cleanly text-extracted, keep a slim visual supplement or embedded figures rather than losing those problems.)*
+3. **Past Exams & Organized Question Bank (Shelf 3 — `type: "past_exam"`):**
+   - **2x Consolidated Real Past-Exam PDFs** (1x **Midterm** `target_exam: "midterm"`, 1x **Final** `target_exam: "final"`): real university exam papers merged in order from highest-quality/cleanest at the top, with blurry/redundant/duplicate files purged. Keeps raw exam authenticity & student trust high without drowning students in 10+ vague files.
+   - **1x (or 2x) Styled Molakhasat Question Bank PDF** (`display_order: 1`, generated deterministically from verified JSON): Warm Parchment themed, organized by **Midterm / Final → Chapter / Topic**, with **Chapter** and **Difficulty (`سهل / متوسط / صعب`)** badges + verified solutions so students can read/search cleanly without sifting through raw scans.
 4. **Adaptive Interactive Quiz (`quiz_data`):**
-   - Verified MCQ JSON built from the consolidated past exams + high-yield MCQ variations, with every question explicitly tagged `"examScope": "midterm"` or `"final"` so `<NativeQuiz />` adapts automatically when students choose **الميد فقط** vs **الفاينل / شامل**.
+   - Verified MCQ JSON built from the consolidated past exams + high-yield MCQ variations, with every question explicitly tagged `"examScope": "midterm"` or `"final"`, `chapter`, `topic`, and `difficulty` so `<NativeQuiz />` adapts automatically when students choose **الميد فقط** vs **الفاينل / شامل**.
 5. **External Toolkit (Shelf 4 — Optional):** 1x Curated Arabic YouTube Playlist link (best lecturer/channel).
 
-_Rule of Thumb: Consolidate and purge low-quality/duplicate files before adding new ones. Fewer, higher-signal files beat 12 fragmented PDFs._
+_Rule of Thumb: Consolidate and purge low-quality/duplicate files before adding new ones. Fewer, clearly indexed files beat 12 unindexed PDFs._
 
 ---
 
 ## ⚡ 2. The Consolidation, Purge & Upload Workflow
 
 ```text
-[1. Audit & Triage] ➔ [2. Classify & Deduplicate] ➔ [3. Build JSON + Deterministic PDF] ➔ [4. Safe Replace & Purge]
+[1. Audit & Triage] ➔ [2. Merge Raw Exams] ➔ [3. Build Verified JSON + Styled Bank PDF] ➔ [4. Purge & Audit]
 ```
 
 1. **Audit & Triage (Per Top Course):**
-   - List all existing active files for the course. Flag low-quality/blurry scans, empty duplicates, and disjointed past-exam scraps.
-2. **Classify, Deduplicate & Rank:**
+   - List all existing active files for the course. Separate low-quality/duplicate junk (marked for deletion) from clean authentic past-exam papers.
    - Cross-reference every past-exam paper against the **Core Material / Syllabus** to classify it accurately as **`midterm`** vs **`final`** (never trust misleading filenames alone).
-   - Remove exact/near-duplicate questions, ignore handwritten student markings, and order the surviving questions with the **highest-yield, clearest exam items at the top**.
-   - Convert open-ended / code-trace / short-answer past-exam questions into clean 4-option MCQs (or variations of classic exam traps) for interactive practice.
-3. **Build Verified JSON + Zero-Token HTML-to-PDF:**
-   - **JSON (`src/quiz_seeds/`):** Produce verified `QuizData` JSON (using §5 + §4) with `"examScope": "midterm" | "final"`.
-   - **PDF Export (`0` LLM tokens for HTML):** Run the deterministic JSON-to-HTML exporter (`scripts/export-quiz-html.ts`, once built) to generate clean Warm Parchment Midterm & Final PDFs -> open in Chrome/Edge -> `Ctrl + P` -> **Save as PDF**.
-   - **Gold Summaries:** Use Prompt §3 only when synthesizing a new Midterm/Final survival guide from raw slides.
-4. **Safe Replace, Link-Preservation & Purge (`/admin/resources`):**
-   - **Preserve existing UUIDs when upgrading:** Replace the *best* existing `past_exam` resource row in-place with the new consolidated PDF (keeps shared WhatsApp links, `/r/:id` QR watermarks, and student bookmarks working!) and **migrate/merge any existing `quiz_data`** before retiring old rows.
-   - **Retire redundant files cleanly:** Set superseded duplicate rows to `status: "rejected"` (or hard-delete only if unreadable/unused garbage).
-   - **Title Standard:** `[Scope] | [Description]` (e.g., `بنك أسئلة الميد الشامل (مرتب حسب الأهمية) | تجميعة سنوات محلولة`, `ملخص الفاينل الذهبي | الفصول 5–9`).
+2. **Merge Raw Past-Exam PDFs (Trust Layer):**
+   - Put the cleanest, highest-quality **Midterm** papers at the front and merge into **1 Consolidated Midterm Past-Exam PDF** (`pdf-lib` + Ghostscript compression).
+   - Repeat for **Final** papers into **1 Consolidated Final Past-Exam PDF**.
+3. **Build Verified JSON + Zero-Token Styled Bank PDF (Speed & Indexing Layer):**
+   - **JSON (`src/quiz_seeds/`):** Extract past-exam questions + convert open-ended/trace questions into 4-option MCQs (plus trap variations), tagging every question with `examScope` (`"midterm"` | `"final"`), `chapter`, `topic`, and `difficulty` (using §5 + §4).
+   - **Styled Bank PDF (`0` LLM tokens for HTML):** Run `scripts/export-quiz-html.ts` on the verified JSON to generate the Warm Parchment HTML grouped by Scope → Chapter with Difficulty badges -> `Ctrl + P` → **Save as PDF**.
+   - **Gold Summaries:** Use Prompt §3 when synthesizing a new Midterm/Final survival guide from raw slides.
+4. **Upload, Seed & Founder-Curated Purge (`/admin/resources`):**
+   - Upload the Consolidated Raw Midterm PDF, Consolidated Raw Final PDF, and Styled Question Bank PDF (`display_order: 1` for the Styled Bank so it leads Shelf 3), and attach/seed `quiz_data`.
+   - Delete superseded/low-quality duplicate rows once verified (remembering to migrate any useful `quiz_data` before deleting).
+   - **Title Standard:** `[Scope] | [Description]` (e.g., `بنك أسئلة المادة الشامل (مرتب بالفصول والصعوبة)`, `نماذج امتحانات الميد الحقيقية (مجمّعة ومرتبة)`, `نماذج امتحانات الفاينل الحقيقية (مجمّعة ومرتبة)`).
    - **3-Minute Sanity Gate:** Verify Midterm vs. Final boundaries, spot-check 1 complex formula/code trace, and test both **الميد فقط** and **الفاينل / شامل** modes in `<NativeQuiz />`.
 
 ---
