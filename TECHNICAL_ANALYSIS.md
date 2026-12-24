@@ -31,6 +31,7 @@
    - [3.9 Decoupled Standalone Card Architecture & Docked Quiz Trays](#39-decoupled-standalone-card-architecture--docked-quiz-trays)
    - [3.10 Warm Parchment Identity & Visual Overhaul (2026 Redesign)](#310-warm-parchment-identity--visual-overhaul-2026-redesign)
    - [3.11 URL-Synced Modal Routing, Deep Links & PDF Reader Upgrades](#311-url-synced-modal-routing-deep-links--pdf-reader-upgrades)
+   - [3.12 Direct Downloads, PDF Annotations, Arabic-Safe Export & Study Cockpit Auth](#312-direct-downloads-pdf-annotations-arabic-safe-export--study-cockpit-auth)
 4. [Database, RLS Security & Caching Strategy](#4-database-rls-security--caching-strategy)
    - [4.1 Relational Hierarchy & "Fake Departments"](#41-relational-hierarchy--fake-departments)
    - [4.2 Row Level Security (RLS) Permission Matrix](#42-row-level-security-rls-permission-matrix)
@@ -679,6 +680,22 @@ POST /api/upload
     - **Exam Scope Badge:** `🎯 مادة الميد` (`bg-hi/25 border-hi/60 text-ink font-bold`), `🏁 مادة الفاينل` (`bg-ink/10 border-ink/30 text-ink font-bold`), and `🌐 شامل / أخرى`.
     - **Live Quiz Indicator:** `✨ كويز (X سؤال)` displaying live count when interactive questions exist.
   - **Zero-Result Recovery State:** Clean warm parchment empty state card with a 1-tap `[🔄 عرض جميع الموارد]` reset button if a selected category has no items.
+
+### 3.12 Direct Downloads, PDF Annotations, Arabic-Safe Export & Study Cockpit Auth
+
+- **Branch:** `feature-sprint` (monetization intentionally deferred).
+- **Direct Card Downloads (`src/components/features/ResourceList.tsx`):** Added a `44×44` direct Supabase Storage download icon button (`?download=`, `0` Netlify bandwidth) beside `قراءة` on Shelves 1–3 PDF cards (`source: "card_download"`).
+- **PDF Reader Pro & Layered Annotations (`src/components/features/PdfReaderModal.tsx`, `PdfAnnotationLayer.tsx`, `src/lib/pdf-annotations.ts`, `src/lib/pdf-export.ts`):**
+  - **Fullscreen / Zen Mode:** Uses native `requestFullscreen()` where supported plus a CSS Zen fallback for iPhone Safari / WhatsApp `WKWebView`.
+  - **Tap-to-Jump (`16px` numeric input) & 90° Rotation:** Normalized `[0..1]` overlay coordinates relative to native viewport (`extraRotation = 0`) with exact 4-way rotation bijections so highlights/pen/notes never drift on zoom, resize, or rotation.
+  - **Guest-First Storage + Cloud Merge:** Guests persist annotations in **IndexedDB** (`molakhasat_annotations_db`, avoiding `localStorage` 5 MB overflow); authenticated users lazily merge per-page (`updated_at` LWW) and debounce dirty-page upserts to `pdf_annotations`.
+  - **Split Download ("With / Without My Changes"):** Instant original link when unedited (or inside popover). Client-side `pdf-lib` flattens strokes/highlights directly onto PDF pages respecting `/CropBox` & `/Rotate`, renders numbered pin badges, and appends Warm Parchment **offscreen `<canvas dir="rtl">` PNG** summary pages so Arabic ligatures render cleanly with zero font-bundle weight. Uses native iOS Share Sheet fallback when `canShare({ files })` is available.
+- **Progressive Identity & RLS Hardening (`supabase/migrations/20261224_auth_security_and_profile_tables.sql`, `AuthModal.tsx`, `HeaderAuthButton.tsx`, `src/lib/in-app-browser.ts`, `src/app/auth/callback/route.ts`, `src/app/api/auth/claim-guest/route.ts`, `src/app/profile/page.tsx`, `ProfileCockpit.tsx`):**
+  - **Fixed Critical `profiles` Privilege Escalation:** Replaced open `UPDATE` and `SELECT USING (true)` policies with owner-only RLS, column-level `GRANT UPDATE (display_name, avatar_url, major_slug, academic_level, updated_at)`, and a `BEFORE UPDATE` trigger (`prevent_profile_privilege_change()`) blocking `role`/`department_id` tampering. Hardened `handle_new_user()` for Google OAuth metadata + `SET search_path = public`.
+  - **Zero-Login ISR Preservation:** Public routes (`/`, `/courses/[slug]`) never touch cookies/auth SSR. `HeaderAuthButton` is a client leaf; `/profile` is `force-dynamic`.
+  - **WhatsApp `WKWebView` OAuth Guard:** Detects embedded WebViews where Google rejects OAuth (`403 disallowed_useragent`) and presents a 1-tap copy-link prompt to open in Safari/Chrome.
+  - **Idempotent Guest Merge (`/api/auth/claim-guest`):** Claims `localStorage` bookmarks, `pdf_progress`, IndexedDB `pdf_annotations`, and unowned `quiz_attempts` (`WHERE user_id IS NULL`).
+  - **Study Cockpit (`/profile`):** Editable profile strip (`16px` inputs), pinned-course exam countdowns (`midterm_exam_date`/`final_exam_date`), cross-device Continue Reading, weak-topic accuracy breakdown (`quiz_attempt_answers`), annotated PDFs library, contributor history (`uploaded_by`), Night Mode default, and self-service account deletion (`/api/profile/delete`, blocked for `super_admin`).
 
 ---
 

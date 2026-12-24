@@ -863,18 +863,31 @@ export default function ResourceList({
                 <span className="text-xs">{activeEmbedId === resource.id ? "▲" : "◀"}</span>
               </button>
             ) : isPdfReadable ? (
-              <button
-                type="button"
-                onClick={() => handleOpenPdfReader(resource)}
-                className="h-11 px-4 rounded-[14px] bg-btn text-btn-ink font-semibold text-sm inline-flex items-center gap-2 hover:opacity-90 active:scale-95 transition-all cursor-pointer shadow-xs"
-                title="قراءة الملف داخل الموقع"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <span>قراءة</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleOpenPdfReader(resource)}
+                  className="h-11 px-4 rounded-[14px] bg-btn text-btn-ink font-semibold text-sm inline-flex items-center gap-2 hover:opacity-90 active:scale-95 transition-all cursor-pointer shadow-xs"
+                  title="قراءة الملف داخل الموقع"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <span>قراءة</span>
+                </button>
+                <a
+                  href={getDownloadUrl(resource.storage_url, resource.title)}
+                  onClick={() => handleResourceOutboundClick(resource, "card_download")}
+                  className="w-11 h-11 rounded-[14px] border border-line bg-surface text-ink inline-flex items-center justify-center transition-all hover:bg-hi/20 hover:border-hi/60 hover:scale-105 active:scale-95 shadow-2xs cursor-pointer"
+                  title="تحميل الملف مباشرة"
+                  aria-label={`تحميل ${resource.title}`}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" />
+                  </svg>
+                </a>
+              </>
             ) : isValidResourceUrl(resource.storage_url) ? (
               <a
                 href={
@@ -1612,6 +1625,7 @@ export default function ResourceList({
           key={activeReaderResource.id}
           resource={activeReaderResource}
           courseSlug={courseSlug}
+          courseTitle={courseTitle}
           initialPage={initialReaderPage}
           onPageChange={(page) => syncPdfPageInUrl(activeReaderResource.id, page)}
           isSaved={savedResourceIdSet.has(activeReaderResource.id)}

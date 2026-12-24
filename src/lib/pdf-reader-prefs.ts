@@ -57,6 +57,31 @@ export function savePdfPage(resourceId: string, page: number): void {
   }
 }
 
+export function readAllLocalPdfProgress(): Array<{
+  resourceId: string;
+  lastPage: number;
+  updatedAt: number;
+}> {
+  const map = readProgressMap();
+  const out: Array<{ resourceId: string; lastPage: number; updatedAt: number }> = [];
+  for (const [resourceId, entry] of Object.entries(map)) {
+    if (
+      resourceId &&
+      entry &&
+      typeof entry.page === "number" &&
+      Number.isFinite(entry.page) &&
+      entry.page >= 1
+    ) {
+      out.push({
+        resourceId,
+        lastPage: Math.floor(entry.page),
+        updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : Date.now(),
+      });
+    }
+  }
+  return out;
+}
+
 export function getPdfNightMode(): boolean {
   if (typeof window === "undefined") return false;
   try {

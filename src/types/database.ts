@@ -125,9 +125,30 @@ export interface Resource {
 export interface Profile {
   id: string;
   display_name: string | null;
+  avatar_url?: string | null;
+  major_slug?: string | null;
+  academic_level?: string | null;
   role: UserRole;
   department_id: string | null;
   created_at: string;
+  updated_at?: string;
+}
+
+export interface PdfProgressRow {
+  user_id: string;
+  resource_id: string;
+  last_page: number;
+  total_pages: number | null;
+  updated_at: string;
+}
+
+export interface PdfAnnotationRow {
+  user_id: string;
+  resource_id: string;
+  page_num: number;
+  annotations: unknown[];
+  is_starred: boolean;
+  updated_at: string;
 }
 
 export interface Bookmark {
